@@ -10,9 +10,11 @@ const { Sonos, SonosError, validHost } = require('./sonos');
 const { alcoholStats, stockKeys } = require('./ingredients');
 const { registerMonitor } = require('./monitor');
 const { registerDisplay } = require('./display');
+const { registerSchedule } = require('./schedule');
+const { registerCocktails } = require('./cocktails');
 
 const MAX_IMAGE = 400 * 1024;
-const MAX_KEGS = 3;
+const MAX_KEGS = 20;
 const IMAGE_TYPES = { 'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, 'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), 'image/webp': (b) => b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP' };
 const sniffOk = (mime, buf) => !!IMAGE_TYPES[mime] && buf.length > 12 && IMAGE_TYPES[mime](buf);
 
@@ -220,6 +222,7 @@ function registerFeatures(ctx) {
     const out = outKeys();
     U.sendJson(res, 200, {
       event: ev ? { name: ev.name, date: ev.date, note: ev.note } : null,
+      agenda: schedule.agenda(),
       ordering: { enabled: ordersOn(), requireTable: tableMode(), tables: tableMode() ? tablesList() : [] },
       drinks: drinks.map((d) => ({ id: d.id, name: d.name, emoji: d.emoji, category: d.category, image: d.image, ingredients: d.ingredients, alcohol: d.alcohol, available: !stockKeys(d.ingredients).some((k) => out.has(k)) })),
     });
@@ -545,6 +548,8 @@ function registerFeatures(ctx) {
       lockMinutes: pinSet() ? Number(setting('lock_minutes') ?? 5) : 0,
       musicConfigured: !!setting('sonos_host'),
       ordering: ordersOn(),
+      agenda: schedule.agenda(),
+      onlineSearch: !!cfg.cocktailApi,
       bartender: who(req),
     });
   });
@@ -695,7 +700,7 @@ function registerFeatures(ctx) {
   // Restore: copy the data tables from a chosen database copy into the live database in one transaction.
   // The sign-in secrets (password two-factor), the audit log and the login history stay as they are now, so a restore cannot lock you out.
   // A copy from an older version works (columns that did not exist yet get their defaults); a copy from a newer version is refused.
-  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders'];
+  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders', 'schedule'];
   const q = (id) => `"${String(id).replace(/"/g, '""')}"`;
   route('POST', '/api/backups/:name/restore', ADMIN, async ({ req, res, params, ip }) => {
     if (!BACKUP_RE.test(params.name) && !SAFETY_RE.test(params.name)) throw U.httpError(404, 'not_found');
@@ -743,6 +748,10 @@ function registerFeatures(ctx) {
     U.sendJson(res, 200, { ok: true, restored: params.name, safetyCopy: safety, counts, backups: listBackups() });
   });
 
+  const schedule = registerSchedule({ route, ADMIN, db, row, rows, run, audit, U, str });
+
+  const cocktails = registerCocktails({ route, BAR, U, cfg });
+
   const monitor = registerMonitor({
     route, ADMIN, BAR, db, row, rows, run, setting, setSetting, audit, U, cfg, str, listLinks, lastBackupAt,
     kegState: () => rows('SELECT * FROM kegs WHERE active = 1').map(kegOut),
@@ -750,10 +759,10 @@ function registerFeatures(ctx) {
 
   const display = registerDisplay({
     route, ADMIN, PUBLIC, db, row, rows, run, setting, setSetting, audit, U, cfg, str, sonosOf, activeEventId, barIdOf,
-    menuUrl: baseUrl,
+    menuUrl: baseUrl, agenda: () => schedule.agenda(),
   });
 
-  return { stop() { clearInterval(backupTimer); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
+  return { stop() { clearInterval(backupTimer); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
 }
 
 module.exports = { registerFeatures };

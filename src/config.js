@@ -28,6 +28,8 @@ function loadConfig(env = process.env) {
     // addresses of the quick-link buttons on first start (they can be edited later on the Drinks page)
     karaokeUrl: env.KARAOKE_URL || '',
     photoboothUrl: env.PHOTOBOOTH_URL || '',
+    // online cocktail search on the bar page when nothing in the own drink list matches (TheCocktailDB); COCKTAIL_API=0 turns it off
+    cocktailApi: env.COCKTAIL_API === '0' ? '' : (env.COCKTAIL_API || 'https://www.thecocktaildb.com/api/json/v1/1').replace(/\/+$/, ''),
   };
 }
 

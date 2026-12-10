@@ -112,5 +112,15 @@ const ASSET_V = (() => { try { return new URL(document.currentScript.src).search
     } catch { /* footer is optional */ }
   }
 
-  window.PH = { initI18n, t, applyI18n, api, errorText, h, fmtTime, fmtNum, toast, renderHeader, store, getLang: () => lang };
+  // Schedule banner: what is on now (until when) and what starts next. `agenda` comes from /api/bar, /api/menu or /api/display.
+  const hm = (ms) => new Date(ms).toLocaleTimeString(lang === 'da' ? 'da-DK' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  function agendaBanner(agenda) {
+    if (!agenda || (!agenda.active.length && !agenda.upcoming.length)) return null;
+    const on = agenda.active.map((a) => h('div', { class: `agbar ${a.kind}` }, h('strong', {}, `${a.kind === 'happy' ? '🍹' : '📣'} ${a.title}`), ' ', t('agenda.until', { time: hm(a.endsAt) }), a.note ? ` – ${a.note}` : ''));
+    const next = agenda.upcoming.slice(0, 2).map((a) => h('div', { class: 'agbar next' }, `${t('agenda.next')}: ${a.title} ${t('agenda.at', { time: hm(a.startsAt) })}`));
+    return h('div', { class: 'agenda' }, ...on, ...(on.length ? [] : next));
+  }
+  const happyIds = (agenda) => { const s = new Set(); let all = false; for (const a of (agenda ? agenda.active : [])) if (a.kind === 'happy') { if (a.drinkIds.length) a.drinkIds.forEach((i) => s.add(i)); else all = true; } return { all, ids: s, has: (id) => all || s.has(id), any: all || s.size > 0 }; };
+
+  window.PH = { agendaBanner, happyIds, initI18n, t, applyI18n, api, errorText, h, fmtTime, fmtNum, toast, renderHeader, store, getLang: () => lang };
 })();

@@ -111,12 +111,14 @@
 
   // ---------------------------------------------------------------- the menu itself
   const cats = [...new Set(data.drinks.map((d) => d.category))];
+  const happy = PH.happyIds(data.agenda);
   main.replaceChildren(
     statusBox,
+    ...[PH.agendaBanner(data.agenda)].filter(Boolean),
     h('div', { class: 'toolbar' }, h('button', { type: 'button', onclick: () => window.print() }, t('menu.print'))),
-    ...cats.map((c) => [h('h2', {}, c), data.drinks.filter((d) => d.category === c).map((d) => h('div', { class: `item${d.available ? '' : ' na'}` },
+    ...cats.map((c) => [h('h2', {}, c), data.drinks.filter((d) => d.category === c).map((d) => h('div', { class: `item${d.available ? '' : ' na'}${happy.has(d.id) ? ' hh' : ''}` },
       d.image ? h('img', { src: d.image, alt: '', loading: 'lazy' }) : h('div', { class: 'em' }, d.emoji),
-      h('div', { class: 'txt' }, h('h3', {}, d.name), h('p', {}, d.ingredients.join(' · ')),
+      h('div', { class: 'txt' }, h('h3', {}, happy.has(d.id) ? `🍹 ${d.name}` : d.name), h('p', {}, d.ingredients.join(' · ')),
         d.alcohol ? h('p', { class: 'u' }, t(d.alcohol.abv === null ? 'bar.units_only_short' : 'bar.units_menu', { units: PH.fmtNum(d.alcohol.units), abv: d.alcohol.abv === null ? '' : PH.fmtNum(d.alcohol.abv) })) : h('p', { class: 'u' }, t('bar.no_alcohol')),
         d.available ? '' : h('p', { class: 'u na' }, t('menu.unavailable'))),
       ordering && d.available ? stepper(d) : ''))]).flat(2),

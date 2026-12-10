@@ -132,7 +132,7 @@ A link or the speaker must fail twice, and internet three times, before an alarm
 ### Display page (TV or second screen)
 Admin > Display gives a link and QR code to `/display?k=...`. Open it on a TV or tablet: top 10 drinks of the
 active event (or the last 12 hours), karaoke now and next, the Sonos queue, a slideshow of photobooth pictures,
-the QR code for the menu, and who has an order ready. It refreshes every 5 seconds, keeps the screen awake and
+the QR code for the menu, and who has an order ready. It can go full screen (the ⛶ button that appears when you move the mouse or touch the screen, the F key or a double click; Esc leaves). It refreshes every 5 seconds, keeps the screen awake and
 shows an *offline* chip if PartyHub cannot be reached. Show or hide each part under Admin > Display. The link is
 a secret: **Make new link** closes the old one. The page itself shows no recipes and no controls.
 
@@ -145,6 +145,20 @@ a secret: **Make new link** closes the old one. The page itself shows no recipes
   read-only feed per event under *Edit event > Display feed*. Paste that address in Admin > Display. PartyHub
   fetches the pictures itself, so Photobooth's login and its no-iframe rule are not touched.
 - **Music queue:** read from the Sonos over the local network (no internet needed).
+
+### Schedule and happy hour
+Admin > Tidsplan: add a *happy hour* (highlights drinks) or an *announcement* (message only). Choose weekdays (none =
+every day), start and end time (an end after midnight belongs to the day it started; the same time twice = all
+day), an optional date range, and for a happy hour the drinks it covers (none ticked = all drinks). While an entry
+is on, a banner shows on the bar page, the guest menu and the display, and its drinks get a 🍹. Times follow the
+server's clock (`TZ`, default Europe/Copenhagen). PartyHub does not handle prices, so the text (for example
+"2 for 1") is only shown, not calculated.
+
+### Online cocktail search
+If the search box on the bar page finds nothing in your list, PartyHub searches TheCocktailDB for the name (after
+a short pause) and shows the recipe. It is English, the measures are as written there, and nothing is saved in
+PartyHub. The server makes the request (the browsers contact nothing else) and keeps answers for a day. Set
+`COCKTAIL_API=0` to turn it off.
 
 ### Internet and music
 Everything except music works on the local network: the bar page, recipes, orders (with the LAN address above)

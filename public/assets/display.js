@@ -8,9 +8,31 @@
   const head = document.getElementById('dhead');
   const main = document.getElementById('dmain');
   const ready = document.getElementById('dready');
+  const agendaEl = h('div', { class: 'dagenda', hidden: true });
+  head.after(agendaEl);
   const keepAwake = async () => { try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch { /* not allowed */ } };
   keepAwake();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+  // ---- full screen: button (shown while the mouse or a finger moves), F key, double click
+  const fsEl = document.documentElement;
+  const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const fsToggle = async () => {
+    try {
+      if (fsOn()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+    } catch { /* refused by the browser */ }
+  };
+  if (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen) {
+    const fsBtn = h('button', { type: 'button', class: 'fsbtn', 'aria-label': t('display.fullscreen'), title: `${t('display.fullscreen')} (F)`, onclick: fsToggle }, '⛶');
+    document.body.append(fsBtn);
+    let idle = null;
+    const wake = () => { document.body.classList.add('awake'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('awake'), 3000); };
+    for (const ev of ['mousemove', 'touchstart', 'keydown']) document.addEventListener(ev, wake, { passive: true });
+    document.addEventListener('keydown', (e) => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) fsToggle(); });
+    document.addEventListener('dblclick', fsToggle);
+    wake();
+  }
 
   // ---- photo slideshow: two layers that cross-fade
   const slide = { ids: [], i: 0, front: h('img', { alt: '', class: 'on' }), back: h('img', { alt: '' }), timer: null, box: null };
@@ -85,6 +107,8 @@
     head.querySelector('.off')?.classList.remove('on');
     head.replaceChildren(h('img', { src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM', class: 'logo' }), h('div', { class: 'ttl' }, d.event ? d.event.name : t('display.title')),
       h('div', { class: 'clock' }, new Date(d.now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('span', { class: 'off' }, t('display.offline')));
+    const ag = PH.agendaBanner(d.agenda);
+    agendaEl.hidden = !ag; agendaEl.replaceChildren(...(ag ? [ag] : []));
     const cols = [];
     if (d.widgets.top && d.top) cols.push(topCard(d));
     const mid = [];

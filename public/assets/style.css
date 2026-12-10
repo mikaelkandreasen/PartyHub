@@ -196,8 +196,12 @@ dialog .actions { display: flex; gap: .75rem; justify-content: flex-end; margin-
 .checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .15rem .75rem; max-height: 14rem; overflow-y: auto; border: 1px solid var(--line); padding: .5rem .75rem; background: #fff; }
 .badge { display: inline-block; background: var(--gold); color: var(--navy); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: .1rem .5rem; border-radius: 999px; }
 .kegrow, .scenerow { display: grid; grid-template-columns: 1fr 7rem 7rem auto auto; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+.kegrow { grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem auto auto; align-items: end; }
+.kegrow .fld { margin: 0; }
+.kegrow .fld > span { display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--gold-dark); margin-bottom: .25rem; }
+.kegrow .kact { min-height: 44px; align-items: center; white-space: nowrap; }
 .scenerow { grid-template-columns: 4rem 1fr 1.4fr 6rem auto; }
-@media (max-width: 700px) { .kegrow, .scenerow { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 700px) { .kegrow, .scenerow { grid-template-columns: 1fr 1fr; } .kegrow .fld:first-child { grid-column: 1 / -1; } }
 
 /* bar: images, stock, counters, kegs, status dots */
 .bar .tile { position: relative; overflow: hidden; }
@@ -418,3 +422,40 @@ body.display footer .lbl { text-transform: uppercase; letter-spacing: .08em; fon
 .safety-tag { font-size: .8rem; background: var(--stone); border: 1px solid var(--line); border-radius: 999px; padding: .05rem .6rem; margin-left: .4rem; }
 .cfggrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .6rem 1rem; }
 .cfggrid input:not([type=checkbox]) { width: 100%; }
+
+.bar .kegs.many { max-height: 44vh; overflow-y: auto; padding-right: .3rem; }
+.bar .kegs.many .keg .btns button.big { min-height: 48px; }
+
+body.display .fsbtn { position: fixed; right: 1em; bottom: 1em; z-index: 10; width: 2.6em; height: 2.6em; min-height: 0; padding: 0; border-radius: 50%; background: rgba(11,31,58,.85); color: var(--gold); border: 1px solid var(--gold); font-size: 1.2em; line-height: 1; opacity: 0; pointer-events: none; transition: opacity .3s; cursor: pointer; }
+body.display.awake .fsbtn { opacity: 1; pointer-events: auto; }
+body.display.awake { cursor: auto; }
+
+/* ---- schedule / happy hour ---- */
+.daybtns { display: flex; flex-wrap: wrap; gap: .4rem; }
+.daybtn { min-width: 3.2rem; }
+.daybtn.on { background: var(--navy); color: var(--gold); border-color: var(--navy); }
+.card.sched.info { border-left: 4px solid var(--navy); }
+.card.sched.happy { border-left: 4px solid var(--gold); }
+.agenda { margin: 0 0 1rem; display: grid; gap: .4rem; }
+.agbar { padding: .55rem .9rem; border-left: 5px solid var(--gold); background: rgba(201,166,107,.18); border-radius: var(--radius); }
+.agbar.info { border-left-color: #6fa8dc; background: rgba(111,168,220,.16); }
+.agbar.next { background: transparent; border-left-color: transparent; padding-left: 0; opacity: .8; font-size: .95em; }
+body.menu .agbar { color: var(--navy); background: #fbf3e2; }
+body.menu .agbar.next { background: transparent; }
+body.menu .item.hh { box-shadow: inset 4px 0 0 var(--gold); }
+.bar .tile { position: relative; }
+.bar .tile.hh { border-color: var(--b-accent); }
+.bar .tile .hhstar { position: absolute; left: .4rem; top: .3rem; font-size: 1.1rem; }
+body.display .dagenda { flex: none; padding: .5em 1.6em 0; }
+body.display .agenda { margin: 0; }
+body.display .agbar { font-size: 1.5em; color: var(--stone); }
+body.display .agbar.happy { background: var(--gold); color: var(--navy); }
+body.display .dagenda[hidden] { display: none; }
+
+.bar .websearch { margin-top: 1rem; }
+.bar .websearch h3 { font-size: 1rem; margin: 0 0 .5rem; color: var(--b-soft); }
+.bar .webdrink { border: 1px solid var(--b-line); background: rgba(255,255,255,.04); padding: .6rem .9rem; margin-bottom: .5rem; }
+.bar .webdrink summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.bar .webdrink ul { margin: .4rem 0; padding-left: 1.2rem; }
+.bar .webdrink p { margin: .4rem 0 0; line-height: 1.45; }
+.bar .websearch .small { font-size: .8rem; }

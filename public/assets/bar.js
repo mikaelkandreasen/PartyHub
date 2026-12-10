@@ -125,9 +125,43 @@
   const title = h('div', { class: 'titlerow' }, h('h1', {}, t('bar.title')), evName);
   const kegBox = h('div', { class: 'kegs' });
   const search = h('input', { type: 'search', placeholder: t('bar.search'), 'aria-label': t('bar.search'), autocomplete: 'off', oninput: (e) => { query = e.target.value.trim().toLowerCase(); renderTiles(); } });
+  const agendaBox = h('div', {});
   const tiles = h('div', { class: 'tiles' });
   const empty = h('p', { class: 'empty', hidden: true }, t('bar.empty'));
-  stage.replaceChildren(title, kegBox, h('div', { class: 'filters', id: 'filters' }), tiles, empty);
+  const webBox = h('div', { class: 'websearch', hidden: true });
+  stage.replaceChildren(title, agendaBox, kegBox, h('div', { class: 'filters', id: 'filters' }), tiles, empty, webBox);
+
+  // ---- online cocktail search: when nothing in the own list matches, look the name up in TheCocktailDB (through the server)
+  let webTimer = null; let webSeq = 0;
+  function webReset() { clearTimeout(webTimer); webSeq += 1; webBox.hidden = true; webBox.replaceChildren(); }
+  function webRecipe(c) {
+    return h('details', { class: 'webdrink' },
+      h('summary', {}, h('strong', {}, c.name), c.category || c.glass ? h('span', { class: 'muted' }, ` · ${[c.category, c.glass].filter(Boolean).join(' · ')}`) : ''),
+      h('ul', {}, c.ingredients.map((i) => h('li', {}, i.measure ? `${i.measure} ${i.name}` : i.name))),
+      c.instructions ? h('p', {}, c.instructions) : '');
+  }
+  async function webSearch(q) {
+    const seq = ++webSeq;
+    webBox.hidden = false;
+    webBox.replaceChildren(h('p', { class: 'muted' }, t('bar.web_searching', { q })));
+    let res;
+    try { res = await api(`/api/cocktails/search?q=${encodeURIComponent(q)}`); } catch (ex) {
+      if (seq !== webSeq) return;
+      webBox.replaceChildren(h('p', { class: 'muted' }, t('bar.web_failed')), h('button', { type: 'button', onclick: () => webSearch(q) }, t('bar.web_retry')));
+      return;
+    }
+    if (seq !== webSeq) return;
+    webBox.replaceChildren(h('h3', {}, t('bar.web_title', { q })),
+      ...(res.results.length ? [h('div', {}, ...res.results.map(webRecipe)), h('p', { class: 'muted small' }, t('bar.web_source'))] : [h('p', { class: 'muted' }, t('bar.web_none', { q }))]));
+  }
+  function webMaybe(noMatch) {
+    clearTimeout(webTimer);
+    if (!noMatch || !data.onlineSearch || query.length < 3) { webReset(); return; }
+    webBox.hidden = false;
+    webBox.replaceChildren(h('button', { type: 'button', onclick: () => webSearch(query) }, `🌐 ${t('bar.web_search', { q: query })}`));
+    const q = query;
+    webTimer = setTimeout(() => { if (q === query) webSearch(q); }, 700);
+  }
 
   function renderChips() {
     const cats = [...new Set(data.drinks.map((d) => d.category))];
@@ -141,9 +175,11 @@
     const ev = data.event;
     const list = data.drinks.filter((d) => (cat === '__event' ? ev.drinkIds.includes(d.id) : !cat || d.category === cat)
       && (!query || `${d.name} ${d.ingredients.join(' ')}`.toLowerCase().includes(query)));
+    const hh = PH.happyIds(data.agenda);
     tiles.replaceChildren(...list.map((d) => {
       const n = data.counters.byDrink[d.id];
-      return h('button', { type: 'button', class: `tile${d.missing.length ? ' out' : ''}`, onclick: () => open(d) },
+      return h('button', { type: 'button', class: `tile${d.missing.length ? ' out' : ''}${hh.has(d.id) ? ' hh' : ''}`, onclick: () => open(d) },
+        hh.has(d.id) ? h('span', { class: 'hhstar', title: 'Happy hour' }, '🍹') : '',
         n ? h('span', { class: 'count' }, String(n)) : '',
         d.image ? h('img', { class: 'thumb', src: d.image, alt: '', loading: 'lazy' }) : h('span', { class: 'emoji' }, d.emoji),
         h('span', { class: 'name' }, d.name),
@@ -151,6 +187,7 @@
         d.alcohol ? h('span', { class: 'abv' }, t('bar.units_short', { units: PH.fmtNum(d.alcohol.units) })) : '');
     }));
     empty.hidden = list.length > 0;
+    webMaybe(list.length === 0);
   }
   function renderLinks(status) {
     linksBox.replaceChildren(...data.links.map((l) => {
@@ -162,8 +199,10 @@
     renderTopCounter();
     musicBtn.hidden = !data.musicConfigured;
     evName.textContent = data.event ? `🎉 ${data.event.name}` : '';
+    agendaBox.replaceChildren(...[PH.agendaBanner(data.agenda)].filter(Boolean));
     kegBox.replaceChildren(...BarTools.kegCards(data, load));
     kegBox.hidden = !data.kegs.length;
+    kegBox.classList.toggle('many', data.kegs.length > 3);
     renderLinks(lastStatus);
     renderChips(); renderTiles();
     pollOrders();

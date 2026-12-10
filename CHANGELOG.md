@@ -4,6 +4,14 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.6.0
+
+- **Up to 20 draught beers** (was 3). The keg form now has a label above every field (Name, Glass (cl), Keg (liters)) so the headings can no longer sit over the wrong column. On the bar page the beer cards scroll in their own area when there are more than three.
+- **Schedule (Admin > Tidsplan):** happy hours and announcements that start and stop by themselves, with weekdays, start and end time (past midnight works), an optional date range and, for happy hours, which drinks they apply to. While one is on, a banner shows on the bar page, the guest menu and the display, and the drinks are marked 🍹. Migration 5 adds the table; restoring a backup includes it.
+- **Online cocktail search:** when the search on the bar page matches none of your drinks, PartyHub looks the name up in TheCocktailDB (through the server, so browsers contact nothing else) and shows the recipe. Nothing is saved. Needs internet; `COCKTAIL_API=0` turns it off.
+- **Display in full screen:** a button (appears when the mouse or a touch moves), the F key or a double click.
+- Browser-tested at 1920x1080, 1366x768, 1024x768, 768x1024 and 390x844. The cocktail search is tested against a simulated service only.
+
 ## 0.5.0
 
 - **Several bartenders with their own PINs** (up to 20). Pours and orders record who made them; event statistics are split per bartender. The old single PIN becomes the bartender "Bartender". `PUT /api/settings/pin` is removed in favour of `/api/bartenders`.

@@ -39,10 +39,10 @@ ADMIN.register('bar', 'tab.bar', async (box) => {
   const kbox = h('div', {});
   function kegRow(k = { name: '', volumeL: 30, glassCl: 40, active: true }) {
     const row = h('div', { class: 'kegrow', 'data-id': k.id || '' },
-      h('input', { class: 'name', value: k.name, maxlength: 40, placeholder: t('keg.name'), 'aria-label': t('keg.name') }),
-      h('input', { class: 'vol', type: 'number', min: 1, max: 200, step: 'any', value: k.volumeL, 'aria-label': t('keg.volume') }),
-      h('input', { class: 'glass', type: 'number', min: 5, max: 100, step: 'any', value: k.glassCl, 'aria-label': t('keg.glass') }),
-      h('label', { class: 'check' }, h('input', { class: 'act', type: 'checkbox', checked: k.active }), h('span', {}, t('keg.active'))),
+      h('label', { class: 'fld' }, h('span', {}, t('keg.name')), h('input', { class: 'name', value: k.name, maxlength: 40, placeholder: t('keg.name') })),
+      h('label', { class: 'fld' }, h('span', {}, t('keg.glass')), h('input', { class: 'glass', type: 'number', min: 5, max: 100, step: 'any', value: k.glassCl })),
+      h('label', { class: 'fld' }, h('span', {}, t('keg.volume')), h('input', { class: 'vol', type: 'number', min: 1, max: 200, step: 'any', value: k.volumeL })),
+      h('label', { class: 'check kact' }, h('input', { class: 'act', type: 'checkbox', checked: k.active }), h('span', {}, t('keg.active'))),
       h('button', { type: 'button', class: 'danger', onclick: async () => {
         if (k.id) { if (!confirm(t('keg.delete_confirm', { name: k.name }))) return; try { await api(`/api/kegs/${k.id}`, { method: 'DELETE' }); } catch (ex) { kmsg.className = 'msg error'; kmsg.textContent = errorText(ex); return; } }
         row.remove();
@@ -64,8 +64,7 @@ ADMIN.register('bar', 'tab.bar', async (box) => {
   box.replaceChildren(h('h2', {}, t('barcfg.title')), pinCard,
     h('h2', {}, t('keg.title')),
     h('div', { class: 'card' }, h('p', { class: 'muted' }, t('keg.intro')),
-      h('div', { class: 'kegrow muted' }, h('span', {}, t('keg.name')), h('span', {}, t('keg.volume')), h('span', {}, t('keg.glass')), h('span', {}), h('span', {})),
       kbox,
-      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { if (kbox.children.length >= 3) { kmsg.className = 'msg error'; kmsg.textContent = t('error.too_many_kegs'); return; } kbox.append(kegRow()); } }, t('keg.add')), h('button', { type: 'button', class: 'primary', onclick: saveKegs }, t('common.save'))), kmsg));
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { if (kbox.children.length >= 20) { kmsg.className = 'msg error'; kmsg.textContent = t('error.too_many_kegs'); return; } kbox.append(kegRow()); } }, t('keg.add')), h('button', { type: 'button', class: 'primary', onclick: saveKegs }, t('common.save'))), kmsg));
   await loadKegs();
 });

@@ -212,10 +212,10 @@ test('the service worker is served from the root with the version in it', async 
   assert.match(await r.text(), /ph-static|const V = '\d+\.\d+\.\d+'/);
 });
 
-test('at most three draught beers', async () => {
+test('at most twenty draught beers', async () => {
   const before = (await s.call('GET', '/api/kegs', undefined, admin)).json.kegs.length;
-  for (let i = before; i < 3; i++) assert.equal((await s.call('POST', '/api/kegs', { name: `Fad ${i}`, volumeL: 20, glassCl: 40 }, admin)).status, 201);
-  const r = await s.call('POST', '/api/kegs', { name: 'Fad 4', volumeL: 20, glassCl: 40 }, admin);
+  for (let i = before; i < 20; i++) assert.equal((await s.call('POST', '/api/kegs', { name: `Fad ${i}`, volumeL: 20, glassCl: 40 }, admin)).status, 201);
+  const r = await s.call('POST', '/api/kegs', { name: 'Fad 21', volumeL: 20, glassCl: 40 }, admin);
   assert.equal(r.status, 400);
   assert.equal(r.json.error, 'too_many_kegs');
 });

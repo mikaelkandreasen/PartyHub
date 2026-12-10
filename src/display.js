@@ -86,6 +86,7 @@ function registerDisplay(ctx) {
     U.sendJson(res, 200, {
       now: Date.now(), widgets: w,
       event: ev ? row('SELECT name, event_date AS date FROM events WHERE id = ?', ev) : null,
+      agenda: ctx.agenda ? ctx.agenda() : { active: [], upcoming: [] },
       top: w.top ? top10() : null, ready, music: m, photos: p,
       karaoke: w.karaoke ? ke.snapshot(12) : null,
       menuUrl: w.qr ? `${menuUrl(req)}/menu` : '',

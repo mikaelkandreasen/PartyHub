@@ -25,6 +25,7 @@ services:
       KARAOKE_URL: ${KARAOKE_URL:-http://localhost:8085}
       PHOTOBOOTH_URL: ${PHOTOBOOTH_URL:-https://photobooth.saem.dk}
       GEOIP_LOOKUP: ${GEOIP_LOOKUP:-1}
+      COCKTAIL_API: ${COCKTAIL_API:-}
       TZ: ${TZ:-Europe/Copenhagen}
     volumes:
       - partyhub-data:/data

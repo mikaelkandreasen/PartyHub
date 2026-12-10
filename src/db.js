@@ -150,6 +150,25 @@ const MIGRATIONS = [
       CREATE INDEX alerts_open ON alerts (resolved_at, key);
     `,
   },
+  {
+    version: 5,
+    sql: `
+      CREATE TABLE schedule (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL DEFAULT 'happy',
+        title TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        days TEXT NOT NULL DEFAULT '[]',
+        start TEXT NOT NULL,
+        end TEXT NOT NULL,
+        date_from TEXT NOT NULL DEFAULT '',
+        date_to TEXT NOT NULL DEFAULT '',
+        drink_ids TEXT NOT NULL DEFAULT '[]',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 function migrate(db, file) {
