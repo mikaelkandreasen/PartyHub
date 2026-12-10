@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-default-lang="__LANG__" data-title="login.title">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>PartyHub</title>
+<link rel="icon" type="image/svg+xml" href="/brand/SAEM_ikon_navy.svg">
+<link rel="stylesheet" href="/assets/style.css?v=__V__">
+</head>
+<body class="login">
+<main class="login-wrap">
+  <img class="logo" src="/brand/SAEM_logo_reverse.svg" alt="SAEM">
+  <span class="product" data-i18n="app.name">PartyHub</span>
+  <form class="card" id="form">
+    <label for="pw" data-i18n="login.password">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" autofocus required>
+    <p class="error" id="err" role="alert"></p>
+    <button class="primary" type="submit" data-i18n="login.submit">Sign in</button>
+  </form>
+  <form class="card" id="form2" hidden>
+    <label for="code" data-i18n="login.code">Code from your authenticator app</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" autocapitalize="off" spellcheck="false">
+    <p class="muted" data-i18n="login.code_hint">Open your authenticator app and enter the 6-digit code. A recovery code also works.</p>
+    <p class="error" id="err2" role="alert"></p>
+    <button class="primary" type="submit" data-i18n="login.verify">Verify</button>
+  </form>
+  <p class="muted"><a id="back" href="#" hidden data-i18n="login.back">Back to the bar</a></p>
+</main>
+<script src="/assets/common.js?v=__V__"></script>
+<script src="/assets/login.js?v=__V__"></script>
+</body>
+</html>

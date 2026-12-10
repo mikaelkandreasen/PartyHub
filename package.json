@@ -1,0 +1,16 @@
+{
+  "name": "partyhub",
+  "version": "0.1.0",
+  "description": "Self-hosted party control panel: touch-friendly drinks menu with recipes plus quick links to karaoke and the photobooth.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "ADMIN_PASSWORD=admin node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}

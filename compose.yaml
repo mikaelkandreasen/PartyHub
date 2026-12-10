@@ -1,0 +1,28 @@
+# Deploy with Dockhand as a Git stack (the image is built from this repository), or `docker compose up -d`.
+# Set the variables below in the stack's environment (Dockhand) or in a .env file next to this file.
+services:
+  partyhub:
+    image: ghcr.io/mikaelkandreasen/partyhub:${PARTYHUB_VERSION:-latest}
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    pull_policy: build   # always build from the repository; no registry login needed
+    container_name: partyhub
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${HOST_PORT:-8090}:3000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      DEFAULT_LANG: ${DEFAULT_LANG:-da}
+      KARAOKE_URL: ${KARAOKE_URL:-http://localhost:8085}
+      PHOTOBOOTH_URL: ${PHOTOBOOTH_URL:-https://photobooth.saem.dk}
+      GEOIP_LOOKUP: ${GEOIP_LOOKUP:-1}
+      TZ: ${TZ:-Europe/Copenhagen}
+    volumes:
+      - partyhub-data:/data
+
+volumes:
+  partyhub-data:
