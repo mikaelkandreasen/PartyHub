@@ -12,10 +12,20 @@
 <main class="login-wrap">
   <img class="logo" src="/brand/SAEM_logo_reverse.svg" alt="SAEM">
   <span class="product" data-i18n="app.name">PartyHub</span>
+  <p class="tabsrow" id="modes" hidden>
+    <a href="?mode=admin" id="m_admin" data-i18n="login.mode_admin">Admin</a>
+    <a href="?mode=bar" id="m_bar" data-i18n="login.mode_bar">Bartender</a>
+  </p>
   <form class="card" id="form">
     <label for="pw" data-i18n="login.password">Password</label>
     <input id="pw" type="password" autocomplete="current-password" autofocus required>
     <p class="error" id="err" role="alert"></p>
+    <button class="primary" type="submit" data-i18n="login.submit">Sign in</button>
+  </form>
+  <form class="card" id="formpin" hidden>
+    <label for="pin" data-i18n="login.pin">Bartender PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
+    <p class="error" id="errpin" role="alert"></p>
     <button class="primary" type="submit" data-i18n="login.submit">Sign in</button>
   </form>
   <form class="card" id="form2" hidden>

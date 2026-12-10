@@ -6,6 +6,8 @@
   await PH.renderHeader();
   const main = document.getElementById('main');
   main.classList.add('wide');
+  // Mandatory two-factor: an admin without it is sent here and can do nothing else until it is on.
+  const need2fa = new URLSearchParams(location.search).has('setup2fa') || !!(await api('/api/me', { redirectOn401: false }).then((m) => m.twofaMissing).catch(() => false));
   const v = await fetch('/api/version').then((r) => r.json());
   const log = await fetch('/api/changelog', { credentials: 'same-origin' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
 
@@ -104,13 +106,13 @@
   const setCollapsed = (c) => { wrap.classList.toggle('collapsed', c); toggle.setAttribute('aria-expanded', String(!c)); PH.store.set('ph_about_menu', c ? '0' : '1'); };
   const toggle = h('button', { type: 'button', class: 'sidetoggle', onclick: () => setCollapsed(!wrap.classList.contains('collapsed')) }, '☰ ' + t('about.sections'));
   function show() {
-    const cur = sections.find(([id]) => id === location.hash.slice(1)) || sections[0];
+    const cur = sections.find(([id]) => id === location.hash.slice(1)) || (need2fa ? sections.find(([id]) => id === 'twofa') : null) || sections[0];
     content.classList.toggle('widecontent', cur[0] === 'logins');
     content.replaceChildren(h('h2', {}, cur[1]), ...cur[2]);
     for (const el of side.children) el.classList.toggle('active', el.dataset.id === cur[0]);
   }
   window.addEventListener('hashchange', show);
-  main.replaceChildren(h('h1', {}, t('about.title')), toggle, wrap);
+  main.replaceChildren(h('h1', {}, t('about.title')), need2fa ? h('p', { class: 'error', role: 'alert' }, t('twofa.required')) : '', toggle, wrap);
   setCollapsed(PH.store.get('ph_about_menu') === '0');
   show();
 })();

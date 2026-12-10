@@ -13,6 +13,12 @@ function loadConfig(env = process.env) {
     adminPassword: env.ADMIN_PASSWORD || '',
     reset2fa: env.RESET_2FA === '1',
     sessionSecret: env.SESSION_SECRET || '',
+    // Two-factor sign-in is mandatory for admins in production (an admin without it can only reach the 2FA setup). REQUIRE_2FA=0 opts out.
+    require2fa: env.REQUIRE_2FA ? env.REQUIRE_2FA === '1' : env.NODE_ENV === 'production',
+    // Cloudflare Access in front of the admin pages: when both are set, the admin sign-in and every admin route also need a valid Access token.
+    cfAccessTeam: String(env.CF_ACCESS_TEAM || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
+    cfAccessAud: env.CF_ACCESS_AUD || '',
+    backupKeep: Math.min(60, Math.max(1, parseInt(env.BACKUP_KEEP, 10) || 7)),
     publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
     // look up the city of admin login IPs at ipwho.is (only used when Cloudflare gives no city); GEOIP_LOOKUP=0 turns it off
     geoLookup: env.GEOIP_LOOKUP !== '0',

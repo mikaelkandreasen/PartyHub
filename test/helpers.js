@@ -11,11 +11,11 @@ async function start(overrides = {}) {
   const app = createApp({ dataDir: dir, adminPassword: 'pw', sessionSecret: 's', geoLookup: false, ...overrides });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
-  const call = async (method, url, body, cookie) => {
+  const call = async (method, url, body, cookie, headers = {}) => {
     const res = await fetch(base + url, {
       method, redirect: 'manual',
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...(body !== undefined && !Buffer.isBuffer(body) ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...headers },
+      body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body),
     });
     const text = await res.text();
     let json = null;

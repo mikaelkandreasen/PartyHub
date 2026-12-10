@@ -28,7 +28,8 @@ test('every translation key used in pages and scripts exists', () => {
     }
   }
   // dynamic keys built from a prefix
-  for (const k of ['logins.m_password', 'logins.m_password_authenticator', 'logins.m_password_recovery', 'logins.end_logout', 'logins.end_bar']) if (!(k in en)) missing.push(k);
+  for (const k of ['logins.m_password', 'logins.m_password_authenticator', 'logins.m_password_recovery', 'logins.end_logout', 'logins.end_bar',
+    'bar.units', 'bar.units_only', 'bar.units_only_short', 'bar.units_menu', 'bar.link_up', 'bar.link_down', 'music.playing', 'music.paused', 'error.twofa_required', 'error.access_required', 'error.wrong_pin', 'error.sonos_unreachable', 'error.sonos_not_configured', 'error.invalid_sonos_host', 'error.invalid_image', 'error.favorite_not_found', 'error.nothing_to_undo']) if (!(k in en)) missing.push(k);
   assert.deepEqual(missing, []);
 });
 

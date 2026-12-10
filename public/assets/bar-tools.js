@@ -1,0 +1,127 @@
+'use strict';
+
+// Bar tools: stock list, pour counter, kegs and music. Used by bar.js; every dialog is a stone card on the navy bar.
+window.BarTools = (() => {
+  const { t, api, h, errorText, toast } = PH;
+
+  function toolDialog(titleKey, body, onClose) {
+    const dlg = h('dialog', { class: 'tool' });
+    dlg.append(h('div', { class: 'head' }, h('h2', {}, t(titleKey)), h('button', { type: 'button', class: 'x', 'aria-label': t('common.close'), onclick: () => dlg.close() }, '×')), ...[body].flat());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { dlg.remove(); if (onClose) onClose(); });
+    document.body.append(dlg);
+    dlg.showModal();
+    return dlg;
+  }
+  const fail = (ex) => toast(errorText(ex), true);
+
+  // ---------------------------------------------------------------- stock
+  async function openStock(done) {
+    const grid = h('div', { class: 'togglegrid' });
+    const search = h('input', { type: 'search', placeholder: t('bar.search'), 'aria-label': t('bar.search'), oninput: () => render() });
+    let items = [];
+    function render() {
+      const q = search.value.trim().toLowerCase();
+      grid.replaceChildren(...items.filter((i) => !q || i.key.includes(q)).map((i) => h('button', { type: 'button', class: i.out ? 'out' : '', onclick: async () => {
+        try { await api('/api/stock', { method: 'PUT', body: { key: i.key, out: !i.out } }); i.out = !i.out; render(); } catch (ex) { fail(ex); }
+      } }, i.key)));
+    }
+    try { items = (await api('/api/stock')).items; } catch (ex) { fail(ex); return; }
+    toolDialog('stock.title', [h('p', { class: 'muted' }, t('stock.intro')), search, grid], done);
+    render();
+  }
+
+  // ---------------------------------------------------------------- counter
+  async function openCounter(data, done) {
+    const box = h('div', {});
+    function render() {
+      const c = data.counters;
+      const rows = data.drinks.filter((d) => c.byDrink[d.id]).sort((a, b) => c.byDrink[b.id] - c.byDrink[a.id]);
+      box.replaceChildren(
+        h('p', {}, h('strong', {}, t('counter.total', { n: c.total }))),
+        rows.length ? h('table', { class: 'counttable' }, h('tbody', {}, rows.map((d) => h('tr', {}, h('td', {}, `${d.emoji} ${d.name}`), h('td', {}, String(c.byDrink[d.id])))))) : h('p', { class: 'muted' }, t('counter.empty')),
+        h('div', { class: 'row', style: 'margin-top:1rem' },
+          h('button', { type: 'button', onclick: async () => { try { data.counters = await api('/api/pours/undo', { method: 'POST', body: {} }); render(); } catch (ex) { toast(ex.code === 'nothing_to_undo' ? t('counter.nothing_undo') : errorText(ex), true); } } }, t('counter.undo')),
+          h('button', { type: 'button', class: 'danger', onclick: async () => {
+            if (!confirm(t('counter.reset_confirm'))) return;
+            try { data.counters = await api('/api/pours/reset', { method: 'POST', body: {} }); render(); } catch (ex) { fail(ex); }
+          } }, t('counter.reset'))));
+    }
+    render();
+    toolDialog('counter.title', [box, h('p', { class: 'muted' }, t('counter.hint'))], done);
+  }
+
+  // ---------------------------------------------------------------- kegs (cards on the bar page)
+  function kegCards(data, reload) {
+    const hh = (ts) => new Date(ts).toLocaleTimeString(PH.getLang() === 'da' ? 'da-DK' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+    const act = (k, path, body) => async () => {
+      try { Object.assign(k, await api(`/api/kegs/${k.id}/${path}`, { method: 'POST', body })); reload(true); } catch (ex) { fail(ex); }
+    };
+    return data.kegs.map((k) => {
+      const pct = k.glassesTotal ? Math.round((k.glassesLeft / k.glassesTotal) * 100) : 0;
+      const low = k.glassesLeft <= Math.max(2, Math.ceil(k.glassesTotal * 0.1));
+      return h('div', { class: `keg${low ? ' low' : ''}` },
+        h('h3', {}, `🍺 ${k.name}`),
+        h('div', { class: 'meter', role: 'img', 'aria-label': `${pct}%` }, h('i', { style: `width:${pct}%` })),
+        h('div', { class: 'info' }, t('keg.left', { n: k.glassesLeft, total: k.glassesTotal, cl: PH.fmtNum(k.glassCl) }), low ? ` · ${t('keg.low')}` : ''),
+        h('div', { class: 'info' }, k.rinsedAt ? t('keg.rinsed', { time: hh(k.rinsedAt) }) : t('keg.not_rinsed')),
+        h('div', { class: 'btns' },
+          h('button', { type: 'button', class: 'big', onclick: act(k, 'pour', { delta: 1 }) }, t('keg.pour')),
+          h('button', { type: 'button', 'aria-label': t('keg.undo'), onclick: act(k, 'pour', { delta: -1 }) }, '−1'),
+          h('button', { type: 'button', onclick: act(k, 'action', { action: 'rinse' }) }, t('keg.rinse')),
+          h('button', { type: 'button', onclick: () => { if (confirm(t('keg.new_confirm', { name: k.name }))) act(k, 'action', { action: 'new' })(); } }, t('keg.new'))),
+        h('div', { class: 'info', style: 'margin-top:.5rem' }, t('keg.check')));
+    });
+  }
+
+  // ---------------------------------------------------------------- music (Sonos)
+  async function openMusic(data) {
+    const body = h('div', {});
+    let info = null; let timer = null; let volTimer = null;
+    const dlg = toolDialog('music.title', body, () => clearInterval(timer));
+
+    const call = async (path, payload) => { try { return await api(path, { method: 'POST', body: payload || {} }); } catch (ex) { fail(ex); return null; } };
+    const titleEl = h('div', { class: 't' }); const subEl = h('div', { class: 's' });
+    const playBtn = h('button', { type: 'button', 'aria-label': 'play/pause' }, '⏯');
+    const vol = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': t('music.volume') });
+    const out = h('output', {});
+    const setVol = (v) => { vol.value = v; out.textContent = String(v); };
+    const refresh = (st) => {
+      titleEl.textContent = st.title ? `${st.title}${st.artist ? ' – ' + st.artist : ''}` : t('music.nothing');
+      subEl.textContent = `${st.rooms.join(' + ')} · ${t(st.state === 'PLAYING' ? 'music.playing' : 'music.paused')}`;
+      playBtn.dataset.state = st.state;
+      if (st.volume !== null && document.activeElement !== vol) setVol(st.volume);
+    };
+    const poll = async () => { try { refresh((await api('/api/music/status')).status); } catch { /* shown on next full load */ } };
+
+    async function load() {
+      body.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
+      try { info = await api('/api/music'); } catch (ex) { body.replaceChildren(h('p', { class: 'error' }, errorText(ex))); return; }
+      if (!info.configured) { body.replaceChildren(h('p', {}, t('music.not_configured'))); return; }
+      if (!info.reachable) { body.replaceChildren(h('p', { class: 'error' }, t('music.unreachable')), h('button', { type: 'button', onclick: load }, t('music.retry'))); return; }
+      vol.max = info.maxVolume;
+      playBtn.onclick = async () => { if (await call('/api/music/control', { action: playBtn.dataset.state === 'PLAYING' ? 'pause' : 'play' })) setTimeout(poll, 400); };
+      const step = (d) => () => { setVol(Math.max(0, Math.min(info.maxVolume, Number(vol.value) + d))); commit(); };
+      const commit = () => { clearTimeout(volTimer); volTimer = setTimeout(() => call('/api/music/volume', { volume: Number(vol.value) }), 150); };
+      vol.oninput = () => { out.textContent = vol.value; commit(); };
+      body.replaceChildren(...[
+        h('div', { class: 'nowplaying' }, h('div', { class: 's' }, subEl), h('div', { class: 't' }, titleEl)),
+        h('div', { class: 'transport' },
+          h('button', { type: 'button', 'aria-label': t('music.previous'), onclick: async () => { if (await call('/api/music/control', { action: 'previous' })) setTimeout(poll, 600); } }, '⏮'),
+          playBtn,
+          h('button', { type: 'button', 'aria-label': t('music.next'), onclick: async () => { if (await call('/api/music/control', { action: 'next' })) setTimeout(poll, 600); } }, '⏭')),
+        h('div', { class: 'volume' }, h('button', { type: 'button', 'aria-label': '−', onclick: step(-5) }, '−'), vol, h('button', { type: 'button', 'aria-label': '+', onclick: step(5) }, '+'), out),
+        data.scenes.length ? [h('h3', {}, t('music.scenes')), h('div', { class: 'scenegrid' }, data.scenes.map((s) => h('button', { type: 'button', onclick: async () => {
+          if (await call(`/api/scenes/${s.id}/activate`)) { toast(t('music.scene_on', { name: s.name })); setTimeout(poll, 800); }
+        } }, `${s.emoji} ${s.name}`)))] : '',
+        h('h3', {}, t('music.favorites')),
+        info.favorites.length ? h('div', { class: 'favgrid' }, info.favorites.map((f) => h('button', { type: 'button', onclick: async () => { if (await call('/api/music/play', { id: f.id })) { toast(t('music.started', { name: f.title })); setTimeout(poll, 1200); } } }, f.title)))
+          : h('p', { class: 'muted' }, t('music.no_favorites'))].flat());
+      refresh(info.status);
+      timer = setInterval(() => { if (dlg.open) poll(); }, 5000);
+    }
+    await load();
+  }
+
+  return { openStock, openCounter, kegCards, openMusic };
+})();

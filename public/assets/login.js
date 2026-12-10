@@ -15,6 +15,29 @@
     location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/admin';
   };
 
+  // Bartender PIN (shared PIN for the bar view only) next to the admin sign-in. Shown when the admin has set a PIN.
+  const formpin = document.getElementById('formpin');
+  const mode = new URLSearchParams(location.search).get('mode');
+  try {
+    const me = await api('/api/me', { redirectOn401: false });
+    if (me.pinLogin) {
+      document.getElementById('modes').hidden = false;
+      document.getElementById(mode === 'bar' ? 'm_bar' : 'm_admin').classList.add('on');
+      if (mode === 'bar') { form.hidden = true; formpin.hidden = false; document.getElementById('pin').focus(); }
+    }
+  } catch { /* the admin form still works */ }
+  formpin.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.getElementById('errpin').textContent = '';
+    try {
+      await api('/api/bar/login', { method: 'POST', body: { pin: document.getElementById('pin').value }, redirectOn401: false });
+      location.href = '/bar';
+    } catch (ex) {
+      document.getElementById('errpin').textContent = ex.code === 'wrong_pin' ? t('login.wrong_pin') : errorText(ex);
+      document.getElementById('pin').select();
+    }
+  });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.textContent = '';

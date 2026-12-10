@@ -8,6 +8,9 @@ const { openDb, audit } = require('./db');
 const { makeAuth } = require('./auth');
 const U = require('./util');
 const totp = require('./totp');
+const { makeCfAccess } = require('./cfaccess');
+const { registerFeatures } = require('./features');
+const { alcoholStats } = require('./ingredients');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const CHANGELOG = path.join(__dirname, '..', 'CHANGELOG.md');
@@ -37,9 +40,12 @@ function createApp(overrides = {}) {
     cfg.adminPassword = 'admin';
     console.warn('[warn] ADMIN_PASSWORD not set - using the insecure development default "admin"');
   }
+  // Without a fixed secret every restart would sign everyone out, and the bar token would not survive either.
+  if (cfg.production && String(cfg.sessionSecret).length < 16) throw new Error('SESSION_SECRET must be set (at least 16 characters, e.g. `openssl rand -hex 32`)');
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   const db = openDb(path.join(cfg.dataDir, 'partyhub.db'));
   const auth = makeAuth(cfg);
+  const cfAccess = makeCfAccess(cfg);
 
   const row = (sql, ...args) => db.prepare(sql).get(...args);
   const rows = (sql, ...args) => db.prepare(sql).all(...args);
@@ -100,6 +106,8 @@ function createApp(overrides = {}) {
   const drinkOut = (d) => ({
     id: d.id, name: d.name, emoji: d.emoji, category: d.category, glass: d.glass, garnish: d.garnish,
     ingredients: JSON.parse(d.ingredients), steps: JSON.parse(d.steps), note: d.note, active: !!d.active,
+    image: d.image_v ? `/img/${encodeURIComponent(d.id)}?v=${d.image_v}` : '',
+    alcohol: alcoholStats(JSON.parse(d.ingredients)),
   });
   const linkOut = (l) => ({ label: l.label, icon: l.icon, url: l.url });
   const listDrinks = (onlyActive) => rows(`SELECT * FROM drinks ${onlyActive ? 'WHERE active = 1' : ''} ORDER BY category COLLATE NOCASE, name COLLATE NOCASE`).map(drinkOut);
@@ -180,6 +188,13 @@ function createApp(overrides = {}) {
     res.end(data);
   }
 
+  // --- service worker (offline cache for the bar view and the guest menu); must sit at the root to cover every page
+  route('GET', '/sw.js', PUBLIC, ({ res }) => {
+    const js = fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'), 'utf8').replaceAll('__V__', cfg.version);
+    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
+    res.end(js);
+  });
+
   // --- health / version
   route('GET', '/healthz', PUBLIC, ({ res }) => {
     row('SELECT 1 AS ok');
@@ -234,7 +249,11 @@ function createApp(overrides = {}) {
     U.sendJson(res, 200, { logins: list });
   });
   // keep a year of login history
-  const pruneLogins = () => run('DELETE FROM admin_logins WHERE started_at < ?', Date.now() - 365 * 86400000);
+  const pruneLogins = () => {
+    const cutoff = Date.now() - 365 * 86400000;
+    run('DELETE FROM admin_logins WHERE started_at < ?', cutoff);
+    run('DELETE FROM audit_log WHERE ts < ?', cutoff);
+  };
   pruneLogins();
   const pruneTimer = setInterval(pruneLogins, 24 * 3600 * 1000);
   pruneTimer.unref();
@@ -257,7 +276,7 @@ function createApp(overrides = {}) {
     return 'recovery';
   }
 
-  route('POST', '/api/login', PUBLIC, async ({ req, res, ip }) => {
+  route('POST', '/api/login', { auth: 'none', cf: true }, async ({ req, res, ip }) => {
     if (loginLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     const body = await U.readJson(req);
     if (!auth.checkPassword(body.password)) {
@@ -276,7 +295,7 @@ function createApp(overrides = {}) {
     res.setHeader('Set-Cookie', auth.cookieHeader(startAdminSession(req, ip, 'password'), isHttps(req)));
     U.sendJson(res, 200, { ok: true });
   });
-  route('POST', '/api/login/2fa', PUBLIC, async ({ req, res, ip }) => {
+  route('POST', '/api/login/2fa', { auth: 'none', cf: true }, async ({ req, res, ip }) => {
     if (loginLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     const body = await U.readJson(req);
     const id = auth.verifyTicket(body.ticket);
@@ -301,7 +320,9 @@ function createApp(overrides = {}) {
     res.setHeader('Set-Cookie', auth.cookieHeader('', isHttps(req)));
     U.sendJson(res, 200, { ok: true });
   });
-  route('GET', '/api/me', PUBLIC, ({ req, res }) => U.sendJson(res, 200, { authenticated: !!isAdmin(req), version: cfg.version }));
+  route('GET', '/api/me', PUBLIC, ({ req, res }) => U.sendJson(res, 200, {
+    authenticated: !!isAdmin(req), version: cfg.version, pinLogin: !!setting('bar_pin'), twofaMissing: !!isAdmin(req) && cfg.require2fa && !twofaEnabled(),
+  }));
 
   // --- two-factor (authenticator app): setup, enable, disable
   route('GET', '/api/2fa', ADMIN, ({ res }) => U.sendJson(res, 200, { enabled: twofaEnabled(), recoveryLeft: JSON.parse(setting('totp_recovery') || '[]').length }));
@@ -334,9 +355,6 @@ function createApp(overrides = {}) {
     audit(db, 'admin', ip, '2fa_disabled');
     U.sendJson(res, 200, { ok: true });
   });
-
-  // --- bar view data (admin or bar token)
-  route('GET', '/api/bar', BAR, ({ res }) => U.sendJson(res, 200, { drinks: listDrinks(true), links: listLinks() }));
 
   // --- drinks (admin)
   route('GET', '/api/drinks', ADMIN, ({ res }) => U.sendJson(res, 200, { drinks: listDrinks(false) }));
@@ -389,6 +407,11 @@ function createApp(overrides = {}) {
     U.sendJson(res, 200, { entries });
   });
 
+  const features = registerFeatures({
+    route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str,
+    parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut,
+  });
+
   // ---------------------------------------------------------------- dispatcher
   const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -417,16 +440,24 @@ function createApp(overrides = {}) {
 
       if (method !== 'GET' && !sameOrigin(req)) throw U.httpError(403, 'bad_origin');
       const admin = isAdmin(req);
+      // Requests that came through Cloudflare (they carry cf-ray) or from a public address must show the Access token.
+      // A request straight from the LAN does not pass Cloudflare, so there is no token; it is protected by the password and two-factor.
+      if (cfAccess && (r.opts.auth === 'admin' || r.opts.cf) && (req.headers['cf-ray'] || req.headers['cf-connecting-ip'] || !U.isPrivateAddr(req.socket.remoteAddress)) && !(await cfAccess.check(req))) throw U.httpError(403, 'access_required');
       if (admin && r.opts.auth === 'admin') touchAdminSession(admin);
       let allowed = true;
       if (r.opts.auth === 'admin') allowed = !!admin;
       else if (r.opts.auth === 'bar') allowed = !!admin || hasBarToken(req);
       if (!allowed) {
         if (r.opts.page) {
-          res.writeHead(302, { Location: `/login?next=${encodeURIComponent(url.pathname)}` });
+          res.writeHead(302, { Location: `/login?next=${encodeURIComponent(url.pathname)}${url.pathname === '/bar' ? '&mode=bar' : ''}` });
           return res.end();
         }
         throw U.httpError(401, 'unauthorized');
+      }
+      // Mandatory two-factor: until it is set up an admin session can only reach the 2FA setup and sign out.
+      if (admin && r.opts.auth === 'admin' && cfg.require2fa && !twofaEnabled() && !/^\/(about|assets\/.*|i18n\/.*|brand\/.*|fonts\/.*|api\/(2fa(\/.*)?|logout|me|version|changelog))$/.test(url.pathname)) {
+        if (r.opts.page) { res.writeHead(302, { Location: '/about?setup2fa=1#twofa' }); return res.end(); }
+        throw U.httpError(403, 'twofa_required');
       }
       if (r.opts.page) {
         // The version in every asset URL means a new release is never served from an old cached copy.
@@ -450,7 +481,7 @@ function createApp(overrides = {}) {
     } catch (err) {
       if (res.headersSent) { res.end(); return; }
       const status = err.status || 500;
-      if (status >= 500) console.error('[error]', req.method, req.url, err);
+      if (status >= 500 && status !== 502) console.error('[error]', req.method, req.url, err);
       U.sendJson(res, status, { error: err.status ? err.code : 'internal_error' });
     }
   }
@@ -465,6 +496,7 @@ function createApp(overrides = {}) {
     },
     close() {
       clearInterval(pruneTimer);
+      features.stop();
       return new Promise((resolve) => {
         server.close(() => { db.close(); resolve(); });
         server.closeAllConnections?.();

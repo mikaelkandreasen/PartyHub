@@ -44,11 +44,11 @@ const ASSET_V = (() => { try { return new URL(document.currentScript.src).search
     constructor(status, code, detail) { super(code); this.status = status; this.code = code; this.detail = detail; }
   }
 
-  async function api(path, { method = 'GET', body, redirectOn401 = true } = {}) {
+  async function api(path, { method = 'GET', body, raw, redirectOn401 = true } = {}) {
     const res = await fetch(path, {
       method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: raw ? { 'Content-Type': raw.type } : body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: raw || (body !== undefined ? JSON.stringify(body) : undefined),
       credentials: 'same-origin',
     });
     let data = null;
@@ -79,6 +79,19 @@ const ASSET_V = (() => { try { return new URL(document.currentScript.src).search
     return el;
   }
 
+  // Danish decimals in the Danish UI: 1,3 / 1.3
+  const fmtNum = (n) => String(n).replace('.', lang === 'da' ? ',' : '.');
+
+  let toastTimer = null;
+  function toast(text, isError = false) {
+    let el = document.getElementById('toast');
+    if (!el) { el = h('div', { id: 'toast', role: 'status' }); document.body.append(el); }
+    el.className = `toast${isError ? ' bad' : ''} show`;
+    el.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), isError ? 5000 : 2500);
+  }
+
   const fmtTime = (ts) => new Date(ts).toLocaleString(lang === 'da' ? 'da-DK' : 'en-GB');
 
   async function renderHeader() {
@@ -88,7 +101,7 @@ const ASSET_V = (() => { try { return new URL(document.currentScript.src).search
       LANGS.map((l) => h('option', { value: l, selected: l === lang }, l === 'da' ? 'Dansk' : 'English')));
     header.append(
       h('a', { class: 'brand', href: '/admin' }, h('img', { src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM' }), h('span', { class: 'product' }, t('app.name'))),
-      h('nav', {}, h('a', { href: '/admin' }, t('nav.drinks')), h('a', { href: '/bar' }, t('nav.bar')), h('a', { href: '/audit' }, t('nav.audit')), h('a', { href: '/about' }, t('nav.about'))),
+      h('nav', {}, h('a', { href: '/admin' }, t('nav.admin')), h('a', { href: '/bar' }, t('nav.bar')), h('a', { href: '/audit' }, t('nav.audit')), h('a', { href: '/about' }, t('nav.about'))),
       sel,
       h('button', { onclick: async () => { await api('/api/logout', { method: 'POST', redirectOn401: false }); location.href = '/login'; } }, t('nav.logout')),
     );
@@ -99,5 +112,5 @@ const ASSET_V = (() => { try { return new URL(document.currentScript.src).search
     } catch { /* footer is optional */ }
   }
 
-  window.PH = { initI18n, t, applyI18n, api, errorText, h, fmtTime, renderHeader, store, getLang: () => lang };
+  window.PH = { initI18n, t, applyI18n, api, errorText, h, fmtTime, fmtNum, toast, renderHeader, store, getLang: () => lang };
 })();

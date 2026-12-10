@@ -55,6 +55,53 @@ const MIGRATIONS = [
       CREATE INDEX admin_logins_started ON admin_logins (started_at);
     `,
   },
+  {
+    version: 2,
+    sql: `
+      ALTER TABLE drinks ADD COLUMN image_v INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE drink_images (
+        drink_id TEXT PRIMARY KEY REFERENCES drinks(id) ON DELETE CASCADE,
+        mime TEXT NOT NULL,
+        data BLOB NOT NULL
+      );
+      CREATE TABLE stock_out (key TEXT PRIMARY KEY, since INTEGER NOT NULL);
+      CREATE TABLE events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        event_date TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        drink_ids TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE pours (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        drink_id TEXT NOT NULL,
+        drink_name TEXT NOT NULL,
+        event_id INTEGER
+      );
+      CREATE INDEX pours_ts ON pours (ts);
+      CREATE TABLE kegs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        volume_l REAL NOT NULL,
+        glass_cl REAL NOT NULL,
+        poured INTEGER NOT NULL DEFAULT 0,
+        tapped_at INTEGER,
+        rinsed_at INTEGER,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE scenes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        emoji TEXT NOT NULL DEFAULT '',
+        favorite TEXT NOT NULL DEFAULT '',
+        volume INTEGER,
+        sort INTEGER NOT NULL DEFAULT 0
+      );
+    `,
+  },
 ];
 
 function migrate(db, file) {

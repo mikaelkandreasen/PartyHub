@@ -3,9 +3,13 @@
 Self-hosted control panel for parties, in the SAEM design (the same look and sign-in model as the
 photobooth). It runs in a browser on a PC (touch screen friendly) and has:
 
-- a **drinks menu**: tap a drink to see the recipe, scale it for ×2 / ×4 / ×8 portions;
-- **quick links** to the karaoke control page and the photobooth. Those keep running in their own apps on
-  the NUC; PartyHub only opens them.
+- a **drinks menu**: tap a drink to see the recipe (with picture, estimated alcohol units), scale it for
+  ×2 / ×4 / ×8 portions, count what you make, and see what is out of stock;
+- **draught beer** tiles with a glass counter per keg;
+- **music**: one Sonos group (also Sonos S1), favorites, volume with a cap, and one-tap scenes;
+- **events** with their own drink list, and a **guest menu card** with a QR code for phones;
+- **quick links** to the karaoke control page and the photobooth, with a green/red status dot. Those keep
+  running in their own apps on the NUC; PartyHub only opens them.
 
 It is not a point-of-sale system: there are no orders, prices or payments.
 
@@ -27,7 +31,59 @@ photobooth repository). The UI is Danish by default and English on request; code
 3. **Quick links:** set the addresses of the karaoke page and the photobooth, as your PC reaches them.
 4. Click **Open bar view** on the PC at the party. The page is now in kiosk mode: the admin login is dropped
    and only the bar token (24 hours) remains. **Admin** on the bar page leads back to the sign-in.
-5. Turn on **two-factor sign-in** under About > Two-factor sign-in and keep the recovery codes safe.
+5. **Two-factor sign-in** is mandatory in production: on the first sign-in you are sent to About > Two-factor
+   sign-in. Set it up and keep the recovery codes safe.
+
+### Events and the guest menu
+Admin > Events and menu. Create an event, tick its drinks (none ticked = all visible drinks), and make it
+active. The page shows a QR code for `<address>/menu`: guests scan it and see the drinks (with picture,
+ingredients and estimated units, but no method and no stock). **Open / print the menu** gives a print-friendly
+page. Every "Made" tap on the bar page is counted for the active event; the statistics are on the same tab.
+
+### The bar page
+- **Made**: in a recipe, tap *Lavet* to count it (with ×4 selected it counts four). The counter in the top bar
+  shows the total; tap it to undo the last one (within 15 minutes) or start from zero.
+- **Stock**: tap *Lager* and mark what has run out. Drinks that need it are greyed out with the missing
+  ingredient. Ingredients are recognised from the ingredient lines (`5 cl white rum` becomes *white rum*); ice
+  never counts.
+- **Alcohol**: strength and units (1 unit = 12 g pure alcohol) are estimated from the amounts and the spirit
+  type in the ingredient lines. They are indicative only. Put the strength in brackets to override it
+  (`4 cl liqueur (20%)`). A recipe with an unmeasured top-up ("soda to top") shows units but no strength.
+- **Draught beer**: add kegs under Admin > Bar and draught beer (litres and glass size). Each keg gets a card
+  with a glass counter, *+1 glas*, *Hane skyllet* (rinse time), *Nyt fad* and a start-up checklist.
+- **Offline**: a service worker keeps the app files and the last menu. If the Wi-Fi drops the page shows the
+  last menu with a notice; counting and music need the network. The screen is kept awake (Wake Lock works on
+  HTTPS or `localhost`; on plain `http://` over the LAN some browsers refuse it, then use the OS power settings).
+- **Back to start**: after one minute without touch the page returns to the start view.
+
+### Bartender PIN and lock
+Admin > Bar and draught beer: set a shared PIN (4 to 12 digits). A bartender can then open `/login?mode=bar`,
+enter the PIN and use the bar page only. The PIN is stored hashed, wrong PINs are rate limited (5 per 10
+minutes per IP) and the bar token can never reach the admin pages or the admin API. The bar page locks with an
+on-screen number pad after the chosen number of minutes without touch (0 = never). Without a PIN only you can
+open the bar page and the lock is off.
+
+### Music (Sonos)
+Admin > Music: enter the IP address of one speaker in the group (give it a fixed address in your router) and
+press *Test forbindelsen*. PartyHub controls the whole group as one, directly over the local network (UPnP on
+port 1400), so it works with Sonos **S1 and S2**. The Sonos cloud API and Spotify's own API cannot be used for
+this: the Sonos cloud API is S2 only, and Spotify's API does not list Sonos speakers as playback devices.
+
+- **Content**: playlists, albums and radio stations are the *Sonos favorites* from the Sonos app. Link
+  Spotify (Premium) in the Sonos app, add what you want as favorites, and they appear as buttons on the bar page.
+- **Volume**: a slider and ± buttons, never above the highest allowed volume you set (also for scenes).
+- **Scenes**: a favorite and a volume in one tap, for example *Middag* (jazz, 22) and *Fest* (party mix, 55).
+  Lights can be added to scenes later.
+- Spotify **search** from the bar page is not included in this version.
+- The container must reach the speaker: it needs no special Docker network setting, only a route to the
+  speaker's address (normal bridge networking is fine). Speaker discovery (SSDP) is not used.
+
+### Backup
+Admin > Backup: **Download export** gives one JSON file with all drinks (with pictures), links, events, kegs,
+scenes and settings (never passwords, the PIN or two-factor secrets). **Import** replaces what is in PartyHub
+with the file. In addition PartyHub makes a consistent copy of the whole database every day in the data volume
+(`/data/backups/partyhub-YYYY-MM-DD.db`) and keeps the last `BACKUP_KEEP` (7). Copy that folder off the NUC if
+you want an off-site backup.
 
 ## Sign-in and security
 
@@ -38,6 +94,12 @@ photobooth repository). The UI is Danish by default and English on request; code
   and failed login is in the Audit log.
 - Writes from other websites are refused (origin check), the content security policy allows only the app's own
   scripts, and quick links must start with `http://` or `https://`.
+- The admin password is checked first; two-factor is **mandatory** when `NODE_ENV=production` (the Docker image).
+  Until it is set up, an admin session can only reach the two-factor setup and sign out.
+- `SESSION_SECRET` (at least 16 characters) is required in production, so sessions and bar tokens survive restarts.
+- The bartender role (PIN) reaches the bar page and its API only. Guests reach `/menu` and `/api/menu` only,
+  which show no recipes, no stock and nothing about the system.
+- Optional second lock with **Cloudflare Access** (see below).
 - Lost phone and recovery codes: set `RESET_2FA=1`, restart, sign in, turn two-factor on again, remove the variable.
 
 ## Deploy (Dockhand, from Git)
@@ -50,6 +112,26 @@ photobooth repository). The UI is Danish by default and English on request; code
 4. Deploy and check `http://<host>:<HOST_PORT>/healthz`. Data lives in the `partyhub-data` volume
    (`/data/partyhub.db`); the database is copied to `partyhub.db.bak-vN` before every migration.
 5. Optional: publish it through the Cloudflare tunnel like the other SAEM apps, and set `PUBLIC_URL`.
+   Set up Cloudflare Access too (next section), because the admin pages are then reachable from the internet.
+
+### Publishing through Cloudflare with Access in front
+
+1. Tunnel: add a public hostname (for example `partyhub.saem.dk`) that points to `http://<nuc>:8090`, and set
+   `PUBLIC_URL=https://partyhub.saem.dk`.
+2. Zero Trust > Access > Applications > Add > Self-hosted, for the whole hostname. Policy **Allow**: your
+   e-mail (add bartenders' e-mails if they should log in from outside the LAN; they still need the PIN).
+3. Add a second Self-hosted application with a **Bypass** policy (Include: Everyone) for these destinations,
+   so guests can open the menu card: `/menu`, `/api/menu`, `/img/*`, `/assets/*`, `/i18n/*`, `/brand/*`,
+   `/fonts/*`, `/sw.js`. The more specific application wins.
+4. Copy the application's **Application Audience (AUD) tag** from the first application and your team domain
+   (`<team>.cloudflareaccess.com`) into `CF_ACCESS_AUD` and `CF_ACCESS_TEAM`, then redeploy.
+
+With both set, PartyHub itself also checks the Access token (signature, audience, issuer, expiry) on the admin
+sign-in and on every admin route for every request that came through Cloudflare, so the admin pages stay closed
+even if someone reaches the container around Access (for example by a wrong Access policy). The bar page (PIN)
+and the guest menu are not checked by this; they are protected by their own rules. A request straight from your
+own LAN does not pass Cloudflare and carries no token, so on the LAN (`http://<nuc>:8090`) the admin password
+and two-factor are the lock.
 
 ## Develop
 
