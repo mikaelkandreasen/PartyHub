@@ -59,15 +59,26 @@ function registerFeatures(ctx) {
     pinSet: pinSet(),
     require2fa: cfg.require2fa,
     cfAccess: !!(cfg.cfAccessTeam && cfg.cfAccessAud),
+    ordersEnabled: setting('orders_enabled') === '1',
+    requireTable: setting('orders_require_table') === '1',
+    qrUrl: setting('qr_url') || '',
+    retentionDays: cfg.retentionDays,
   });
   route('GET', '/api/settings', ADMIN, ({ res }) => U.sendJson(res, 200, settingsOut()));
   route('PUT', '/api/settings', ADMIN, async ({ req, res, ip }) => {
     const b = await U.readJson(req);
-    const host = str(b.sonosHost, 80);
+    const cur = settingsOut();
+    const has = (k) => b[k] !== undefined;
+    const host = has('sonosHost') ? str(b.sonosHost, 80) : cur.sonosHost;
     if (host && !validHost(host)) throw U.httpError(400, 'invalid_sonos_host');
-    setSetting('lock_minutes', String(Math.round(num(b.lockMinutes, 0, 240, 5))));
+    let qr = has('qrUrl') ? str(b.qrUrl, 200).replace(/\/+$/, '') : cur.qrUrl;
+    if (qr && !/^https?:\/\/[^\s/?#]+$/i.test(qr)) throw U.httpError(400, 'invalid_qr_url');
+    setSetting('lock_minutes', String(Math.round(num(has('lockMinutes') ? b.lockMinutes : cur.lockMinutes, 0, 240, 5))));
     setSetting('sonos_host', host);
-    setSetting('sonos_max_volume', String(Math.round(num(b.sonosMaxVolume, 10, 100, 70))));
+    setSetting('sonos_max_volume', String(Math.round(num(has('sonosMaxVolume') ? b.sonosMaxVolume : cur.sonosMaxVolume, 10, 100, 70))));
+    setSetting('qr_url', qr);
+    setSetting('orders_enabled', (has('ordersEnabled') ? b.ordersEnabled : cur.ordersEnabled) ? '1' : '0');
+    setSetting('orders_require_table', (has('requireTable') ? b.requireTable : cur.requireTable) ? '1' : '0');
     audit(db, 'admin', ip, 'settings_updated');
     U.sendJson(res, 200, settingsOut());
   });
@@ -109,7 +120,7 @@ function registerFeatures(ctx) {
   // ------------------------------------------------------------ events and the guest menu
   const eventOut = (e) => ({ id: e.id, name: e.name, date: e.event_date, note: e.note, drinkIds: JSON.parse(e.drink_ids) });
   const activeEventId = () => { const id = Number(setting('active_event') || 0); return id && row('SELECT id FROM events WHERE id = ?', id) ? id : null; };
-  const baseUrl = (req) => cfg.publicUrl || `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+  const baseUrl = (req) => setting('qr_url') || cfg.publicUrl || `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
 
   function parseEvent(b) {
     const name = str(b.name, 80);
@@ -165,10 +176,105 @@ function registerFeatures(ctx) {
     const ev = id ? eventOut(row('SELECT * FROM events WHERE id = ?', id)) : null;
     let drinks = listDrinks(true);
     if (ev && ev.drinkIds.length) drinks = drinks.filter((d) => ev.drinkIds.includes(d.id));
+    const out = outKeys();
     U.sendJson(res, 200, {
       event: ev ? { name: ev.name, date: ev.date, note: ev.note } : null,
-      drinks: drinks.map((d) => ({ id: d.id, name: d.name, emoji: d.emoji, category: d.category, image: d.image, ingredients: d.ingredients, alcohol: d.alcohol })),
+      ordering: { enabled: ordersOn(), requireTable: tableMode(), tables: tableMode() ? tablesList() : [] },
+      drinks: drinks.map((d) => ({ id: d.id, name: d.name, emoji: d.emoji, category: d.category, image: d.image, ingredients: d.ingredients, alcohol: d.alcohol, available: !stockKeys(d.ingredients).some((k) => out.has(k)) })),
     });
+  });
+
+
+  // ------------------------------------------------------------ tables and guest orders
+  const ordersOn = () => setting('orders_enabled') === '1';
+  const tableMode = () => setting('orders_require_table') === '1';
+  const tablesList = () => rows('SELECT name FROM tables_list ORDER BY sort, id').map((r) => r.name);
+  route('GET', '/api/tables', ADMIN, ({ res }) => U.sendJson(res, 200, { tables: tablesList() }));
+  route('PUT', '/api/tables', ADMIN, async ({ req, res, ip }) => {
+    const input = (await U.readJson(req)).tables;
+    if (!Array.isArray(input) || input.length > 60) throw U.httpError(400, 'invalid_tables');
+    const names = [...new Set(input.map((x) => str(x, 20)).filter(Boolean))];
+    tx(() => { run('DELETE FROM tables_list'); names.forEach((n, i) => run('INSERT INTO tables_list (name, sort) VALUES (?, ?)', n, i)); });
+    audit(db, 'admin', ip, 'tables_updated', { count: names.length });
+    U.sendJson(res, 200, { tables: tablesList() });
+  });
+
+  const orderLimiter = U.limiter(10, 10 * 60 * 1000);
+  const orderReadLimiter = U.limiter(300, 60 * 1000);
+  const OPEN = ['new', 'preparing', 'ready'];
+  const orderOut = (o) => ({ id: o.id, name: o.name, table: o.tbl, status: o.status, items: JSON.parse(o.items), createdAt: o.created_at });
+  const openCount = () => row(`SELECT COUNT(*) AS n FROM orders WHERE status IN ('new','preparing','ready')`).n;
+
+  route('POST', '/api/orders', PUBLIC, async ({ req, res, ip }) => {
+    if (!ordersOn()) throw U.httpError(403, 'orders_off');
+    if (orderLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    const b = await U.readJson(req);
+    const name = str(b.name, 30);
+    if (!name) throw U.httpError(400, 'invalid_name');
+    let tbl = '';
+    if (tableMode()) { tbl = str(b.table, 20); if (!tablesList().includes(tbl)) throw U.httpError(400, 'invalid_table'); }
+    const wanted = Array.isArray(b.items) ? b.items.slice(0, 10) : [];
+    const evId = activeEventId();
+    const ev = evId ? eventOut(row('SELECT * FROM events WHERE id = ?', evId)) : null;
+    const out = outKeys();
+    const items = [];
+    let total = 0;
+    for (const w of wanted) {
+      const d = row('SELECT id, name, ingredients FROM drinks WHERE id = ? AND active = 1', String((w && w.id) || ''));
+      const qty = Math.round(num(w && w.qty, 1, 5, 1));
+      if (!d || items.some((i) => i.id === d.id)) throw U.httpError(400, 'invalid_order');
+      if (ev && ev.drinkIds.length && !ev.drinkIds.includes(d.id)) throw U.httpError(400, 'invalid_order');
+      if (stockKeys(JSON.parse(d.ingredients)).some((k) => out.has(k))) throw U.httpError(409, 'drink_unavailable');
+      items.push({ id: d.id, name: d.name, qty });
+      total += qty;
+    }
+    if (!items.length || total > 15) throw U.httpError(400, 'invalid_order');
+    if (openCount() >= 100) throw U.httpError(503, 'too_many_orders');
+    const token = crypto.randomBytes(16).toString('hex');
+    const now = Date.now();
+    const id = run('INSERT INTO orders (token, name, tbl, status, items, event_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', token, name, tbl, 'new', JSON.stringify(items), evId, now, now).lastInsertRowid;
+    orderLimiter.record(ip);
+    U.sendJson(res, 201, { token, id: Number(id), status: 'new' });
+  });
+  route('GET', '/api/orders/:token', PUBLIC, ({ res, params, ip }) => {
+    if (orderReadLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    orderReadLimiter.record(ip);
+    const o = row('SELECT * FROM orders WHERE token = ?', params.token);
+    if (!o) throw U.httpError(404, 'not_found');
+    const ahead = ['new', 'preparing'].includes(o.status) ? row(`SELECT COUNT(*) AS n FROM orders WHERE id < ? AND status IN ('new','preparing')`, o.id).n : 0;
+    U.sendJson(res, 200, { ...orderOut(o), ahead });
+  });
+  route('POST', '/api/orders/:token/cancel', PUBLIC, ({ res, params, ip }) => {
+    if (orderReadLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    orderReadLimiter.record(ip);
+    const o = row('SELECT * FROM orders WHERE token = ?', params.token);
+    if (!o) throw U.httpError(404, 'not_found');
+    if (o.status !== 'new') throw U.httpError(409, 'order_in_progress');
+    run("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?", Date.now(), o.id);
+    U.sendJson(res, 200, { status: 'cancelled' });
+  });
+  route('GET', '/api/orders', BAR, ({ res }) => {
+    const list = rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut);
+    U.sendJson(res, 200, { orders: list });
+  });
+  const NEXT = { new: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['done', 'preparing'] };
+  route('PUT', '/api/orders/:id', BAR, async ({ req, res, params }) => {
+    const o = row('SELECT * FROM orders WHERE id = ?', Number(params.id));
+    if (!o) throw U.httpError(404, 'not_found');
+    const status = String((await U.readJson(req)).status || '');
+    if (!(NEXT[o.status] || []).includes(status)) throw U.httpError(409, 'invalid_status');
+    tx(() => {
+      run('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?', status, Date.now(), o.id);
+      // a finished order counts as made drinks, once
+      if (status === 'ready' && !o.poured) {
+        for (const it of JSON.parse(o.items)) {
+          const d = row('SELECT id, name FROM drinks WHERE id = ?', it.id);
+          for (let i = 0; i < it.qty; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id) VALUES (?,?,?,?)', Date.now(), it.id, d ? d.name : it.name, o.event_id);
+        }
+        run('UPDATE orders SET poured = 1 WHERE id = ?', o.id);
+      }
+    });
+    U.sendJson(res, 200, { orders: rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut), counters: counters() });
   });
 
   // ------------------------------------------------------------ stock ("what can I make?")
@@ -395,6 +501,7 @@ function registerFeatures(ctx) {
       scenes: rows('SELECT * FROM scenes ORDER BY sort, id').map(sceneOut),
       lockMinutes: pinSet() ? Number(setting('lock_minutes') ?? 5) : 0,
       musicConfigured: !!setting('sonos_host'),
+      ordering: ordersOn(),
     });
   });
 
@@ -412,7 +519,8 @@ function registerFeatures(ctx) {
       events: rows('SELECT * FROM events ORDER BY id').map(eventOut),
       kegs: rows('SELECT * FROM kegs ORDER BY id').map((k) => ({ name: k.name, volumeL: k.volume_l, glassCl: k.glass_cl, active: !!k.active })),
       scenes: rows('SELECT * FROM scenes ORDER BY sort, id').map(sceneOut),
-      settings: { lockMinutes: Number(setting('lock_minutes') ?? 5), sonosHost: setting('sonos_host') || '', sonosMaxVolume: maxVolume() },
+      tables: tablesList(),
+      settings: { lockMinutes: Number(setting('lock_minutes') ?? 5), sonosHost: setting('sonos_host') || '', sonosMaxVolume: maxVolume(), ordersEnabled: ordersOn(), requireTable: tableMode(), qrUrl: setting('qr_url') || '' },
     };
     audit(db, 'admin', ip, 'export', { drinks: drinks.length });
     const body = JSON.stringify(data, null, 2);
@@ -456,11 +564,14 @@ function registerFeatures(ctx) {
       if (!name) throw U.httpError(400, 'invalid_scene');
       return { name, emoji: str(s.emoji, 8) || '🎵', favorite: str(s.favorite, 120), volume: s.volume === null || s.volume === undefined ? null : Math.round(num(s.volume, 0, 100, 0)) };
     });
+    const tableNames = [...new Set((Array.isArray(b.tables) ? b.tables : []).slice(0, 60).map((x) => str(x, 20)).filter(Boolean))];
     const st = b.settings || {};
+    if (st.qrUrl && !/^https?:\/\/[^\s/?#]+$/i.test(String(st.qrUrl))) throw U.httpError(400, 'invalid_qr_url');
     if (st.sonosHost && !validHost(String(st.sonosHost))) throw U.httpError(400, 'invalid_sonos_host');
 
     tx(() => {
-      for (const t of ['drink_images', 'drinks', 'links', 'events', 'kegs', 'scenes', 'stock_out']) run(`DELETE FROM ${t}`);
+      for (const t of ['drink_images', 'drinks', 'links', 'events', 'kegs', 'scenes', 'stock_out', 'tables_list']) run(`DELETE FROM ${t}`);
+      tableNames.forEach((n, i) => run('INSERT INTO tables_list (name, sort) VALUES (?, ?)', n, i));
       run("DELETE FROM settings WHERE key = 'active_event'");
       const now = Date.now();
       const ids = new Set();
@@ -480,6 +591,9 @@ function registerFeatures(ctx) {
         setSetting('lock_minutes', String(Math.round(num(st.lockMinutes, 0, 240, 5))));
         setSetting('sonos_host', st.sonosHost ? String(st.sonosHost) : '');
         setSetting('sonos_max_volume', String(Math.round(num(st.sonosMaxVolume, 10, 100, 70))));
+        setSetting('qr_url', st.qrUrl ? String(st.qrUrl).replace(/\/+$/, '') : '');
+        setSetting('orders_enabled', st.ordersEnabled ? '1' : '0');
+        setSetting('orders_require_table', st.requireTable ? '1' : '0');
       }
     });
     favCache = { at: 0, host: '', list: [] };

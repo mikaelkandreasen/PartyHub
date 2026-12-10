@@ -195,7 +195,7 @@ test('daily database backup is made and listed, and old ones are pruned', async 
   assert.equal((await s.call('GET', '/api/backups', undefined, bar)).status, 401);
 });
 
-test('old audit entries and logins are cleaned up after a year', async () => {
+test('old audit entries and logins are cleaned up after the retention period', async () => {
   s.app.db.prepare("INSERT INTO audit_log (ts, actor, action) VALUES (?, 'x', 'ancient')").run(Date.now() - 400 * 86400000);
   const s2 = await start({ dataDir: s.app.cfg.dataDir });
   try {

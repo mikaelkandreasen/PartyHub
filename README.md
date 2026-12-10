@@ -37,8 +37,31 @@ photobooth repository). The UI is Danish by default and English on request; code
 ### Events and the guest menu
 Admin > Events and menu. Create an event, tick its drinks (none ticked = all visible drinks), and make it
 active. The page shows a QR code for `<address>/menu`: guests scan it and see the drinks (with picture,
-ingredients and estimated units, but no method and no stock). **Open / print the menu** gives a print-friendly
-page. Every "Made" tap on the bar page is counted for the active event; the statistics are on the same tab.
+ingredients and estimated units, but no method; drinks that have run out are marked as out). **Open / print the
+menu** gives a print-friendly page. Every "Made" tap on the bar page is counted for the active event; the statistics are on the same tab.
+
+### Ordering from the QR menu
+Admin > Events and menu > *Ordering from the QR menu*:
+- **Allow ordering** turns the order buttons on the guest menu on or off.
+- **Guests must pick a table** adds a table drop-down (the list you type below, one table per line, up to 60).
+  With it off, guests only type their name.
+- **Menu address for the QR code** (optional): e.g. `http://192.168.1.10:8090`. Use the NUC's LAN address so
+  the QR code and ordering work on the party's own wifi even when the internet is down (guests must be on that
+  wifi). Empty = the normal public address.
+
+A guest taps + on the drinks, presses *Bestil*, types a name (and picks a table) and then follows the order on
+the phone: received, being made, ready. They can cancel while it is still *received*. Limits: at most 15 drinks
+per order, 10 orders per 10 minutes per phone, 100 open orders. Drinks that are out of stock, or not on the
+active event, cannot be ordered.
+
+At the bar, the **Orders** button shows the queue with a number, flashes and beeps when a new order arrives
+(the beep starts after the first touch on the screen). Tap *Start*, *Ready* and *Delivered*; *Ready* counts the
+drinks in the pour counter and the event statistics, once per order.
+
+### Recipes on paper
+Admin > Drinks > *Recipe book (print)* (also `/recipes` for the bar) is a printable page with every active drink
+and its method. Print it and keep it at the bar: recipes then work without power and without internet. The bar
+page itself also keeps working offline from the cached menu.
 
 ### The bar page
 - **Made**: in a recipe, tap *Lavet* to count it (with ×4 selected it counts four). The counter in the top bar
@@ -85,6 +108,12 @@ with the file. In addition PartyHub makes a consistent copy of the whole databas
 (`/data/backups/partyhub-YYYY-MM-DD.db`) and keeps the last `BACKUP_KEEP` (7). Copy that folder off the NUC if
 you want an off-site backup.
 
+### Internet and music
+Everything except music works on the local network: the bar page, recipes, orders (with the LAN address above)
+and Sonos control. Streaming from Spotify or radio needs internet; when it is down, music that is already playing
+may stop and Sonos favorites will not start. Keep a local source (a music library on the Sonos or a line-in) as a
+fallback if music is critical.
+
 ## Sign-in and security
 
 - Password (`ADMIN_PASSWORD`), then, when turned on, a 6-digit code from an authenticator app (or a one-time
@@ -97,8 +126,11 @@ you want an off-site backup.
 - The admin password is checked first; two-factor is **mandatory** when `NODE_ENV=production` (the Docker image).
   Until it is set up, an admin session can only reach the two-factor setup and sign out.
 - `SESSION_SECRET` (at least 16 characters) is required in production, so sessions and bar tokens survive restarts.
-- The bartender role (PIN) reaches the bar page and its API only. Guests reach `/menu` and `/api/menu` only,
-  which show no recipes, no stock and nothing about the system.
+- The bartender role (PIN) reaches the bar page and its API only. Guests reach `/menu`, `/api/menu` and their own
+  order (by a secret link token) only; they see no recipes and nothing about the system. Orders carry a first
+  name only.
+- **Retention:** the audit log, login history, pour counts and orders are deleted after `RETENTION_DAYS` (default
+  150) days, so statistics older than that disappear. Backups are separate: the last `BACKUP_KEEP` daily copies.
 - Optional second lock with **Cloudflare Access** (see below).
 - Lost phone and recovery codes: set `RESET_2FA=1`, restart, sign in, turn two-factor on again, remove the variable.
 

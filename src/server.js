@@ -187,6 +187,7 @@ function createApp(overrides = {}) {
   route('GET', '/login', page('login.html'), null);
   route('GET', '/admin', adminPage('admin.html'), null);
   route('GET', '/bar', barPage('bar.html'), null);
+  route('GET', '/recipes', { auth: 'bar', page: 'recipes.html' }, null);
   route('GET', '/audit', adminPage('audit.html'), null);
   route('GET', '/about', adminPage('about.html'), null);
 
@@ -266,11 +267,13 @@ function createApp(overrides = {}) {
     }));
     U.sendJson(res, 200, { logins: list });
   });
-  // keep a year of login history
+  // keep login history, audit log, pours and orders for cfg.retentionDays days (150 by default)
   const pruneLogins = () => {
-    const cutoff = Date.now() - 365 * 86400000;
+    const cutoff = Date.now() - cfg.retentionDays * 86400000;
     run('DELETE FROM admin_logins WHERE started_at < ?', cutoff);
     run('DELETE FROM audit_log WHERE ts < ?', cutoff);
+    run('DELETE FROM pours WHERE ts < ?', cutoff);
+    run('DELETE FROM orders WHERE created_at < ?', cutoff);
   };
   pruneLogins();
   const pruneTimer = setInterval(pruneLogins, 24 * 3600 * 1000);

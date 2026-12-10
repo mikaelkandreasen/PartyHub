@@ -4,6 +4,14 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.4.0
+
+- **Ordering from the QR menu:** guests choose drinks, type a name and (if the admin wants it) pick a table from the admin's table list, then follow the order on their phone (received, being made, ready) and can cancel while it is new. The bar gets an **Orders** queue with a badge, flash and beep for new orders; *Ready* counts the drinks in the pour counter once. Admin switches: ordering on/off, table required on/off, the table list and an optional menu address for the QR code (a LAN address keeps ordering working without internet). Guests cannot order drinks that are out of stock or not on the active event; limits per phone and on open orders.
+- **150-day retention:** audit log, login history, pours and orders are deleted after `RETENTION_DAYS` (default 150). Before, audit log and logins were kept one year.
+- **Recipe book** (`/recipes`, linked from Admin > Drinks): a printable page with every recipe, for use without power or internet.
+- **Screen sizes:** the three beer cards are compact so the drinks stay visible on a tablet held upright; tested at 1920x1080, 1366x768, 1280x800, 1024x768, 768x1024 and 390x844 on the bar, guest menu, admin and recipe book (no horizontal overflow).
+- The guest menu now greys out drinks that are out of stock. `PUT /api/settings` changes only the keys it receives. Export and import include the tables and ordering settings. Migration 3 adds the orders and tables.
+
 ## 0.3.0
 
 - **Up to three draught beers** (a fourth is refused).

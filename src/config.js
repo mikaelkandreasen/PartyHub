@@ -18,6 +18,8 @@ function loadConfig(env = process.env) {
     // Cloudflare Access in front of the admin pages: when both are set, the admin sign-in and every admin route also need a valid Access token.
     cfAccessTeam: String(env.CF_ACCESS_TEAM || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
     cfAccessAud: env.CF_ACCESS_AUD || '',
+    // Everything that is logged (audit log, logins, pours, orders) is deleted after this many days.
+    retentionDays: Math.min(3650, Math.max(1, parseInt(env.RETENTION_DAYS, 10) || 150)),
     backupKeep: Math.min(60, Math.max(1, parseInt(env.BACKUP_KEEP, 10) || 7)),
     publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
     // look up the city of admin login IPs at ipwho.is (only used when Cloudflare gives no city); GEOIP_LOOKUP=0 turns it off

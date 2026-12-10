@@ -102,6 +102,29 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 3,
+    sql: `
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        tbl TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'new',
+        items TEXT NOT NULL,
+        event_id INTEGER,
+        poured INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX orders_created ON orders (created_at);
+      CREATE TABLE tables_list (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        sort INTEGER NOT NULL DEFAULT 0
+      );
+    `,
+  },
 ];
 
 function migrate(db, file) {

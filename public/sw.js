@@ -5,7 +5,7 @@
 const V = '__V__';
 const STATIC = `ph-static-${V}`;
 const DATA = `ph-data-${V}`;
-const DATA_PATHS = new Set(['/api/bar', '/api/menu', '/api/scenes', '/bar', '/menu']);
+const DATA_PATHS = new Set(['/api/bar', '/api/menu', '/api/scenes', '/bar', '/menu', '/recipes']);
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {

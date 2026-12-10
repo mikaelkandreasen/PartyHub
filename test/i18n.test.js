@@ -29,7 +29,7 @@ test('every translation key used in pages and scripts exists', () => {
   }
   // dynamic keys built from a prefix
   for (const k of ['logins.m_password', 'logins.m_password_authenticator', 'logins.m_password_recovery', 'logins.end_logout', 'logins.end_bar',
-    'bar.units', 'bar.units_only', 'bar.units_only_short', 'bar.units_menu', 'bar.link_up', 'bar.link_down', 'music.playing', 'music.paused', 'error.twofa_required', 'error.access_required', 'error.wrong_pin', 'error.sonos_unreachable', 'error.sonos_not_configured', 'error.invalid_sonos_host', 'error.invalid_image', 'error.favorite_not_found', 'error.nothing_to_undo']) if (!(k in en)) missing.push(k);
+    'bar.units', 'bar.units_only', 'bar.units_only_short', 'bar.units_menu', 'bar.link_up', 'bar.link_down', 'music.playing', 'music.paused', 'error.twofa_required', 'error.access_required', 'error.wrong_pin', 'error.sonos_unreachable', 'error.sonos_not_configured', 'error.invalid_sonos_host', 'error.invalid_image', 'error.favorite_not_found', 'error.nothing_to_undo', 'error.orders_off', 'error.invalid_table', 'error.too_many_orders', 'error.invalid_order', 'error.drink_unavailable', 'error.order_in_progress', 'error.invalid_status', 'error.invalid_tables', 'error.invalid_qr_url', 'orders.st_new', 'orders.st_preparing', 'orders.st_ready', 'menu.st_new', 'menu.st_preparing', 'menu.st_ready', 'menu.st_done', 'menu.st_cancelled']) if (!(k in en)) missing.push(k);
   assert.deepEqual(missing, []);
 });
 

@@ -35,13 +35,39 @@
   const linksBox = h('span', { class: 'row', style: 'gap:.5rem' });
   const counterBtn = h('button', { type: 'button', onclick: () => BarTools.openCounter(data, () => { renderTiles(); renderTopCounter(); }) });
   const musicBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openMusic(data) }, '🎵 ' + t('bar.music'));
+  const ordersBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openOrders(orders, setOrders) });
   const stockBtn = h('button', { type: 'button', onclick: () => BarTools.openStock(() => load(true)) }, '📦 ' + t('bar.stock'));
   topbar.append(
     h('span', { class: 'brand' }, h('img', { class: 'brandlogo', src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM' }), h('span', { class: 'product' }, t('app.name'))),
-    linksBox, musicBtn, stockBtn, counterBtn, fsBtn,
+    linksBox, ordersBtn, musicBtn, stockBtn, counterBtn, fsBtn,
     h('a', { id: 'adm', class: 'btn', href: '/login?next=/admin&back=/bar' }, t('bar.admin')));
   const offlineBar = h('div', { class: 'offline', hidden: true, role: 'status' }, t('bar.offline'));
   topbar.after(offlineBar);
+  // ---- guest orders: a badge with the open orders, and a beep when a new one arrives
+  let orders = [];
+  let lastFresh = null;
+  let audio = null;
+  document.addEventListener('pointerdown', () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* no sound */ } }, { once: true });
+  function beep() {
+    try {
+      if (!audio) return;
+      [0, 0.22].forEach((at) => { const o = audio.createOscillator(); const g = audio.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination); o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.14); });
+    } catch { /* no sound */ }
+  }
+  function setOrders(list, counters) {
+    orders = list;
+    if (counters && data) { data.counters = counters; renderTopCounter(); renderTiles(); }
+    const fresh = list.filter((o) => o.status === 'new').length;
+    if (lastFresh !== null && fresh > lastFresh) { beep(); toast(t('orders.new_toast', { n: fresh })); }
+    lastFresh = fresh;
+    ordersBtn.textContent = `🧾 ${t('bar.orders')}${list.length ? ` (${list.length})` : ''}`;
+    ordersBtn.classList.toggle('alert', fresh > 0);
+  }
+  async function pollOrders() {
+    if (!data || !data.ordering) { ordersBtn.hidden = true; return; }
+    ordersBtn.hidden = false;
+    try { setOrders((await api('/api/orders', { redirectOn401: false })).orders); } catch { /* offline: keep the last list */ }
+  }
   const renderTopCounter = () => { counterBtn.textContent = `🍹 ${data ? data.counters.total : 0}`; };
 
   // ---- recipe dialog
@@ -125,6 +151,7 @@
     kegBox.hidden = !data.kegs.length;
     renderLinks(lastStatus);
     renderChips(); renderTiles();
+    pollOrders();
   }
 
   // ---- data: reloaded now and then; if the network is gone the last copy stays on screen
@@ -152,6 +179,7 @@
   loadStatus();
   setInterval(() => load(false), 60000);
   setInterval(loadStatus, 30000);
+  setInterval(pollOrders, 8000);
 
   // ---- keep the screen awake while the bar is open
   let wake = null;

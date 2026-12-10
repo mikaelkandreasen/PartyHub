@@ -210,7 +210,7 @@ dialog .actions { display: flex; gap: .75rem; justify-content: flex-end; margin-
 .bar .offline { background: #5b3a10; color: #ffd9a0; text-align: center; padding: .3rem; font-size: .9rem; }
 .bar .titlerow { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
 .bar .titlerow .evname { color: var(--b-accent); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; font-size: .9rem; }
-.bar .kegs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .9rem; margin-bottom: 1.25rem; }
+.bar .kegs { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: .9rem; margin-bottom: 1.25rem; }
 .bar .keg { border: 1px solid var(--b-line); background: rgba(255,255,255,.04); padding: .9rem 1rem; }
 .bar .keg h3 { font-family: var(--font-head); font-size: 1.3rem; margin: 0 0 .3rem; color: var(--b-text); }
 .bar .keg .meter { height: 10px; background: rgba(255,255,255,.12); margin: .4rem 0; }
@@ -286,3 +286,64 @@ body.menu .foot { text-align: center; color: #aab4c4; font-size: .85rem; margin-
 
 [hidden] { display: none !important; }
 .qrbox > div { flex: 1 1 280px; }
+
+/* ---- guest ordering (menu page) ---- */
+body.menu .item .txt { flex: 1 1 auto; min-width: 0; }
+body.menu .item.na { opacity: .55; }
+body.menu .item .u.na { color: #ffb0a9; }
+.stepper { display: flex; align-items: center; gap: .3rem; flex: none; align-self: center; }
+.stepper button { width: 48px; min-height: 48px; padding: 0; font-size: 1.6rem; line-height: 1; border-radius: 999px; background: transparent; color: var(--stone); border-color: var(--navy-line); }
+.stepper output { min-width: 1.6rem; text-align: center; font-weight: 700; font-size: 1.2rem; }
+.cartbar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1.5rem -1rem 0; padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: var(--navy); border-top: 3px solid var(--gold); }
+.cartbar .n { font-weight: 700; }
+.orderstatus { background: rgba(201,166,107,.12); border: 1px solid var(--gold); border-radius: var(--radius); padding: 1rem; margin-bottom: 1rem; }
+.orderstatus .lbl { font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); }
+.orderstatus .big { font-family: var(--font-display); font-size: 2rem; margin: .2rem 0; }
+.orderstatus.st-ready { background: var(--gold); color: var(--navy); }
+.orderstatus.st-ready .lbl { color: var(--navy); }
+.orderstatus .muted2 { color: #d5dae3; margin-top: .3rem; }
+.orderstatus .row2 { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+.orderstatus button { background: transparent; color: inherit; border-color: currentColor; }
+.orderstatus button.primary { background: var(--gold); color: var(--navy); border-color: var(--gold); }
+dialog.guest { width: min(480px, 96vw); max-height: 94vh; overflow-y: auto; }
+dialog.guest ul.sum { padding-left: 1.2rem; margin: .5rem 0 1rem; font-size: 1.1rem; }
+dialog.guest input, dialog.guest select { width: 100%; }
+dialog.guest .actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; flex-wrap: wrap; }
+
+/* ---- orders queue at the bar ---- */
+.bar .topbar button.alert { background: var(--b-accent); color: var(--b-on); border-color: var(--b-accent); animation: flash 1s steps(2) infinite; }
+@keyframes flash { 50% { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .bar .topbar button.alert { animation: none; } }
+.ord { border: 1px solid var(--line); border-left: 6px solid var(--slate); border-radius: var(--radius); padding: .75rem .9rem; margin: .6rem 0; background: #fff; }
+.ord.st-new { border-left-color: var(--gold); }
+.ord.st-ready { border-left-color: #2e7d4f; }
+.ord .top { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; font-size: 1.15rem; }
+.ord .top .st { margin-left: auto; font-weight: 700; }
+.ord .lines { font-size: 1.2rem; margin: .4rem 0; }
+.ord .btns { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ord .btns button { flex: 1 1 120px; }
+
+/* ---- printable recipe book ---- */
+body.recipes { background: #fff; color: var(--navy); }
+body.recipes header { text-align: center; padding: 1.4rem 1rem 1rem; background: var(--navy); color: var(--stone); border-bottom: 3px solid var(--gold); }
+body.recipes header img { height: 40px; }
+body.recipes h1 { font-family: var(--font-display); font-weight: 400; margin: .5rem 0 .2rem; }
+body.recipes .sub { color: var(--gold); font-size: .9rem; }
+body.recipes main { max-width: 980px; margin: 0 auto; padding: 1rem 1rem 3rem; }
+body.recipes .toolbar { display: flex; gap: .5rem; justify-content: center; margin: 1rem 0; flex-wrap: wrap; }
+body.recipes h2 { font-family: var(--font-display); color: var(--gold-dark); border-bottom: 2px solid var(--gold); padding-bottom: .2rem; margin-top: 2rem; }
+.rcp { break-inside: avoid; border-bottom: 1px solid var(--line); padding: .8rem 0; }
+.rcp h3 { margin: 0; font-size: 1.3rem; }
+.rcp .meta { color: var(--slate); margin: .1rem 0 .4rem; font-size: .95rem; }
+.rcp .cols { display: grid; grid-template-columns: 1fr 2fr; gap: 1.5rem; }
+.rcp h4 { margin: 0 0 .2rem; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-dark); font-family: var(--font-body); }
+.rcp ul { list-style: none; margin: 0; padding: 0; }
+.rcp ol { margin: 0; padding-left: 1.2rem; }
+@media (max-width: 640px) { .rcp .cols { grid-template-columns: 1fr; gap: .5rem; } }
+@media print {
+  body.recipes header { background: #fff; color: #000; border-bottom-color: #8A6A2F; }
+  body.recipes header img, body.recipes .toolbar { display: none; }
+  body.recipes .sub { color: #333; }
+  body.recipes h2 { break-after: avoid; }
+  .rcp { font-size: 11pt; }
+}

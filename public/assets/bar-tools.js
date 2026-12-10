@@ -70,7 +70,7 @@ window.BarTools = (() => {
           h('button', { type: 'button', 'aria-label': t('keg.undo'), onclick: act(k, 'pour', { delta: -1 }) }, '−1'),
           h('button', { type: 'button', onclick: act(k, 'action', { action: 'rinse' }) }, t('keg.rinse')),
           h('button', { type: 'button', onclick: () => { if (confirm(t('keg.new_confirm', { name: k.name }))) act(k, 'action', { action: 'new' })(); } }, t('keg.new'))),
-        h('div', { class: 'info', style: 'margin-top:.5rem' }, t('keg.check')));
+        k.rinsedAt ? '' : h('div', { class: 'info', style: 'margin-top:.5rem' }, t('keg.check')));
     });
   }
 
@@ -123,5 +123,31 @@ window.BarTools = (() => {
     await load();
   }
 
-  return { openStock, openCounter, kegCards, openMusic };
+  // ---------------------------------------------------------------- guest orders
+  const ago = (ts) => { const m = Math.max(0, Math.round((Date.now() - ts) / 60000)); return m < 1 ? t('orders.now') : t('orders.min_ago', { n: m }); };
+  async function openOrders(initial, onChange) {
+    const box = h('div', {});
+    let timer = null;
+    let list = initial;
+    const set = async (o, status) => {
+      try { const r = await api(`/api/orders/${o.id}`, { method: 'PUT', body: { status } }); list = r.orders; onChange(list, r.counters); render(); } catch (ex) { fail(ex); await refresh(); }
+    };
+    const btn = (label, o, status, primary) => h('button', { type: 'button', class: primary ? 'primary' : '', onclick: () => set(o, status) }, label);
+    function render() {
+      box.replaceChildren(...(list.length ? list.map((o) => h('div', { class: `ord st-${o.status}` },
+        h('div', { class: 'top' }, h('strong', {}, `#${o.id} ${o.name}`), o.table ? h('span', { class: 'badge' }, o.table) : '', h('span', { class: 'muted' }, ago(o.createdAt)), h('span', { class: 'st' }, t(`orders.st_${o.status}`))),
+        h('div', { class: 'lines' }, o.items.map((i) => h('div', {}, `${i.qty}× ${i.name}`))),
+        h('div', { class: 'btns' },
+          o.status === 'new' ? [btn(t('orders.start'), o, 'preparing'), btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
+          o.status === 'preparing' ? [btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
+          o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : ''))) : [h('p', { class: 'muted' }, t('orders.none'))]));
+    }
+    async function refresh() { try { list = (await api('/api/orders')).orders; onChange(list); render(); } catch { /* the badge keeps the last value */ } }
+    render();
+    toolDialog('orders.title', [h('p', { class: 'muted' }, t('orders.hint')), box], () => clearInterval(timer));
+    timer = setInterval(refresh, 5000);
+    refresh();
+  }
+
+  return { openStock, openCounter, kegCards, openMusic, openOrders };
 })();

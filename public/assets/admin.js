@@ -6,10 +6,9 @@ window.ADMIN = (() => {
   return {
     sections,
     register(id, titleKey, render) { sections.push({ id, titleKey, render }); },
-    // GET + PUT of the settings object so one tab never overwrites another tab's values
+    // the server only changes the keys sent, so one tab never overwrites another tab's values
     async saveSettings(patch) {
-      const cur = await PH.api('/api/settings');
-      return PH.api('/api/settings', { method: 'PUT', body: { lockMinutes: cur.lockMinutes, sonosHost: cur.sonosHost, sonosMaxVolume: cur.sonosMaxVolume, ...patch } });
+      return PH.api('/api/settings', { method: 'PUT', body: patch });
     },
     // pictures from a phone can be several MB: scale to 640 px and re-encode before upload
     async shrink(file) {
@@ -147,7 +146,7 @@ ADMIN.register('drinks', 'tab.drinks', async (box) => {
 
   box.replaceChildren(
     h('div', { class: 'row between' }, h('h2', {}, t('drinks.title')),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '/bar' }, t('drinks.open_bar')), h('button', { class: 'primary', onclick: () => edit(null) }, t('drinks.new')))),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: '/recipes', target: '_blank', rel: 'noopener' }, t('drinks.recipe_book')), h('a', { class: 'btn', href: '/bar' }, t('drinks.open_bar')), h('button', { class: 'primary', onclick: () => edit(null) }, t('drinks.new')))),
     msg,
     h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}), ['drinks.name', 'drinks.category', 'drinks.ingredients', 'drinks.alcohol', 'drinks.shown'].map((k) => h('th', {}, t(k))), h('th', {}))),

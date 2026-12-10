@@ -39,13 +39,37 @@ ADMIN.register('events', 'tab.events', async (box) => {
   }
   const run = async (fn) => { try { await fn(); await load(); } catch (ex) { msg.className = 'msg error'; msg.textContent = errorText(ex); } };
 
+  const ordMsg = h('p', { class: 'msg', role: 'status' });
+  async function ordersCard() {
+    const [st, tb] = await Promise.all([api('/api/settings'), api('/api/tables')]);
+    const en = h('input', { type: 'checkbox', checked: st.ordersEnabled });
+    const req = h('input', { type: 'checkbox', checked: st.requireTable });
+    const tables = h('textarea', { class: 'tall', maxlength: 1300, placeholder: 'Bord 1\nBord 2' }, tb.tables.join('\n'));
+    const url = h('input', { type: 'url', maxlength: 200, value: st.qrUrl, placeholder: 'http://192.168.1.10:8090' });
+    const say = (cls, text) => { ordMsg.className = `msg ${cls}`; ordMsg.textContent = text; };
+    const saveBtn = h('button', { class: 'primary', type: 'button', onclick: async () => {
+      try {
+        await api('/api/tables', { method: 'PUT', body: { tables: tables.value.split('\n').map((x) => x.trim()).filter(Boolean) } });
+        await ADMIN.saveSettings({ ordersEnabled: en.checked, requireTable: req.checked, qrUrl: url.value.trim() });
+        say('ok', t('orders.cfg_saved'));
+        await load();
+      } catch (ex) { say('error', errorText(ex)); }
+    } }, t('common.save'));
+    return h('div', { class: 'card' }, h('h3', {}, t('orders.cfg_title')), h('p', { class: 'muted' }, t('orders.cfg_intro')),
+      h('label', { class: 'check' }, en, h('span', {}, t('orders.cfg_enable'))),
+      h('label', { class: 'check' }, req, h('span', {}, t('orders.cfg_table'))),
+      h('label', {}, t('orders.cfg_tables')), tables,
+      h('label', {}, t('orders.cfg_url')), url, h('p', { class: 'muted' }, t('orders.cfg_url_hint')),
+      h('div', { class: 'row' }, saveBtn), ordMsg);
+  }
+
   async function load() {
     const [{ events, active, menuUrl }, dr] = await Promise.all([api('/api/events'), api('/api/drinks')]);
     drinks = dr.drinks.filter((d) => d.active);
     const qr = h('div', { class: 'card qrbox' }, h('img', { src: QR.svgUri(menuUrl), alt: t('events.qr_alt') }),
       h('div', {}, h('h3', {}, t('events.menu_title')), h('p', { class: 'muted' }, t('events.menu_hint')), h('p', {}, h('code', {}, menuUrl)),
         h('p', { class: 'row' }, h('a', { class: 'btn', href: '/menu', target: '_blank', rel: 'noopener' }, t('events.menu_open')))));
-    list.replaceChildren(qr, events.length ? h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', {},
+    list.replaceChildren(qr, await ordersCard(), events.length ? h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', {},
       h('thead', {}, h('tr', {}, ['events.name', 'events.date', 'events.drinks'].map((k) => h('th', {}, t(k))), h('th', {}))),
       h('tbody', {}, events.map((ev) => h('tr', {},
         h('td', {}, h('strong', {}, ev.name), ' ', ev.id === active ? h('span', { class: 'badge' }, t('events.active')) : ''), h('td', {}, ev.date || '–'),
