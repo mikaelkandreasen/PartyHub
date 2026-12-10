@@ -288,5 +288,6 @@
   "backup.none": "Ingen kopier endnu.",
   "backup.now": "Tag en kopi nu",
   "backup.made": "Kopi taget.",
-  "twofa.required": "Totrinslogin er påkrævet. Sæt det op her, før du kan bruge admin-siderne."
+  "twofa.required": "Totrinslogin er påkrævet. Sæt det op her, før du kan bruge admin-siderne.",
+  "error.too_many_kegs": "Der kan højst være 3 fadøl."
 }

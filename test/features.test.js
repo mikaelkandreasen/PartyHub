@@ -210,3 +210,47 @@ test('the service worker is served from the root with the version in it', async 
   assert.equal(r.headers.get('service-worker-allowed'), '/');
   assert.match(await r.text(), /ph-static|const V = '\d+\.\d+\.\d+'/);
 });
+
+test('at most three draught beers', async () => {
+  const before = (await s.call('GET', '/api/kegs', undefined, admin)).json.kegs.length;
+  for (let i = before; i < 3; i++) assert.equal((await s.call('POST', '/api/kegs', { name: `Fad ${i}`, volumeL: 20, glassCl: 40 }, admin)).status, 201);
+  const r = await s.call('POST', '/api/kegs', { name: 'Fad 4', volumeL: 20, glassCl: 40 }, admin);
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, 'too_many_kegs');
+});
+
+test('seed drinks: unique ids, every drink parses, base spirits are covered', () => {
+  const seed = require('../seed.json');
+  const ids = seed.drinks.map((d) => d.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(seed.drinks.length >= 40);
+  const { alcoholStats } = require('../src/ingredients');
+  for (const d of seed.drinks) {
+    assert.ok(d.ingredients.length && d.steps.length, d.id);
+    if (d.category !== 'Alkoholfri') assert.ok(alcoholStats(d.ingredients), `${d.id} has no recognised alcohol`);
+  }
+  const has = (word) => seed.drinks.filter((d) => d.ingredients.some((l) => new RegExp(`\\b${word}\\b`, 'i').test(l))).length;
+  for (const base of ['vodka', 'rom', 'gin']) assert.ok(has(base) >= 8, base);
+  assert.ok(seed.drinks.filter((d) => d.ingredients.some((l) => /juice/i.test(l))).length >= 10, 'juice based drinks');
+});
+
+test('updating from an older version adds the new classics once and keeps your own drinks', async () => {
+  const s2 = await start();
+  try {
+    const db = s2.app.db;
+    db.prepare("DELETE FROM drinks WHERE id IN ('screwdriver','gin-fizz')").run();
+    db.prepare("DELETE FROM settings WHERE key = 'seeded_v2'").run();
+    db.prepare("UPDATE drinks SET name = 'Min Mojito' WHERE id = 'mojito'").run();
+    const dir = s2.app.cfg.dataDir;
+    await s2.stop();
+    const s3 = await start({ dataDir: dir });
+    try {
+      const names = Object.fromEntries(s3.app.db.prepare('SELECT id, name FROM drinks').all().map((r) => [r.id, r.name]));
+      assert.ok(names.screwdriver && names['gin-fizz'], 'missing classics are added');
+      assert.equal(names.mojito, 'Min Mojito', 'edited drinks are left alone');
+      s3.app.db.prepare("DELETE FROM drinks WHERE id = 'screwdriver'").run();
+    } finally { await s3.stop(); }
+    const s4 = await start({ dataDir: dir });
+    try { assert.ok(!s4.app.db.prepare("SELECT id FROM drinks WHERE id = 'screwdriver'").get(), 'only once'); } finally { await s4.stop(); }
+  } catch (e) { await s2.stop().catch(() => {}); throw e; }
+});

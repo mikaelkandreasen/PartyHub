@@ -4,6 +4,11 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.3.0
+
+- **Up to three draught beers** (a fourth is refused).
+- **28 more classic cocktails**, in Danish with method and glass: juice based (Screwdriver, Cape Codder, Sea Breeze, Bay Breeze, Sex on the Beach, Madras, Harvey Wallbanger), vodka (Lemon Drop, Kamikaze, Bloody Mary, White and Black Russian), rum (Planter's Punch, Painkiller, Rum Punch, Mai Tai, Hurricane, El Presidente) and gin (Tom Collins, Gin Fizz, Gin Sour, Gimlet, Bee's Knees, White Lady, Bramble, Singapore Sling, Gin Basil Smash, Orange Blossom). When you update, the new drinks are added once; drinks you already have or edited are never touched, and ones you delete later stay deleted.
+
 ## 0.2.0
 
 New in the bar view

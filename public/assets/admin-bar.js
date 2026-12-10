@@ -59,6 +59,6 @@ ADMIN.register('bar', 'tab.bar', async (box) => {
     h('div', { class: 'card' }, h('p', { class: 'muted' }, t('keg.intro')),
       h('div', { class: 'kegrow muted' }, h('span', {}, t('keg.name')), h('span', {}, t('keg.volume')), h('span', {}, t('keg.glass')), h('span', {}), h('span', {})),
       kbox,
-      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => kbox.append(kegRow()) }, t('keg.add')), h('button', { type: 'button', class: 'primary', onclick: saveKegs }, t('common.save'))), kmsg));
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { if (kbox.children.length >= 3) { kmsg.className = 'msg error'; kmsg.textContent = t('error.too_many_kegs'); return; } kbox.append(kegRow()); } }, t('keg.add')), h('button', { type: 'button', class: 'primary', onclick: saveKegs }, t('common.save'))), kmsg));
   await loadKegs();
 });

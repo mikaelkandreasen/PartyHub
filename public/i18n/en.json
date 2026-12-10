@@ -288,5 +288,6 @@
   "backup.none": "No copies yet.",
   "backup.now": "Make a copy now",
   "backup.made": "Copy made.",
-  "twofa.required": "Two-factor sign-in is required. Set it up here before you can use the admin pages."
+  "twofa.required": "Two-factor sign-in is required. Set it up here before you can use the admin pages.",
+  "error.too_many_kegs": "At most 3 draught beers."
 }

@@ -10,6 +10,7 @@ const { Sonos, SonosError, validHost } = require('./sonos');
 const { alcoholStats, stockKeys } = require('./ingredients');
 
 const MAX_IMAGE = 400 * 1024;
+const MAX_KEGS = 3;
 const IMAGE_TYPES = { 'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, 'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), 'image/webp': (b) => b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP' };
 const sniffOk = (mime, buf) => !!IMAGE_TYPES[mime] && buf.length > 12 && IMAGE_TYPES[mime](buf);
 
@@ -241,7 +242,7 @@ function registerFeatures(ctx) {
   }
   route('GET', '/api/kegs', ADMIN, ({ res }) => U.sendJson(res, 200, { kegs: rows('SELECT * FROM kegs ORDER BY id').map(kegOut) }));
   route('POST', '/api/kegs', ADMIN, async ({ req, res, ip }) => {
-    if (row('SELECT COUNT(*) AS n FROM kegs').n >= 20) throw U.httpError(400, 'too_many');
+    if (row('SELECT COUNT(*) AS n FROM kegs').n >= MAX_KEGS) throw U.httpError(400, 'too_many_kegs');
     const k = parseKeg(await U.readJson(req));
     const id = run('INSERT INTO kegs (name, volume_l, glass_cl, active, created_at) VALUES (?,?,?,?,?)', k.name, k.volume, k.glass, k.active, Date.now()).lastInsertRowid;
     audit(db, 'admin', ip, 'keg_created', { name: k.name });
@@ -449,7 +450,7 @@ function registerFeatures(ctx) {
       const date = str(e.date, 10);
       return { name, date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '', note: str(e.note, 300), ids: (Array.isArray(e.drinkIds) ? e.drinkIds : []).map(String).slice(0, 300) };
     });
-    const kegs = (Array.isArray(b.kegs) ? b.kegs : []).slice(0, 20).map((k) => parseKeg(k || {}));
+    const kegs = (Array.isArray(b.kegs) ? b.kegs : []).slice(0, MAX_KEGS).map((k) => parseKeg(k || {}));
     const scenes = (Array.isArray(b.scenes) ? b.scenes : []).slice(0, 12).map((s) => {
       const name = str(s && s.name, 40);
       if (!name) throw U.httpError(400, 'invalid_scene');

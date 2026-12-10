@@ -79,9 +79,27 @@ function createApp(overrides = {}) {
       data.links.forEach((l, i) => run('INSERT INTO links (label, icon, url, sort) VALUES (?,?,?,?)', l.label, l.icon, urls[l.label] || l.url, i));
     }
     setSetting('seeded', '1');
+    setSetting('seeded_v2', '1');
     audit(db, 'system', null, 'seeded', { drinks: data.drinks.length });
   }
   seed();
+
+  // Update from an older version: add the classic drinks that came with seed version 2 once (existing ids are never touched).
+  function seedTopUp() {
+    if (setting('seeded_v2')) return;
+    const data = JSON.parse(fs.readFileSync(SEED, 'utf8'));
+    const now = Date.now();
+    let added = 0;
+    for (const d of data.drinks.filter((x) => x.seedVersion === 2)) {
+      if (row('SELECT id FROM drinks WHERE id = ?', d.id)) continue;
+      run('INSERT INTO drinks (id, name, emoji, category, glass, garnish, ingredients, steps, note, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?)',
+        d.id, d.name, d.emoji, d.category, d.glass, d.garnish, JSON.stringify(d.ingredients), JSON.stringify(d.steps), d.note || '', now, now);
+      added++;
+    }
+    setSetting('seeded_v2', '1');
+    audit(db, 'system', null, 'seed_topup', { added });
+  }
+  seedTopUp();
 
   // ---------------------------------------------------------------- helpers
   function isHttps(req) {
