@@ -91,6 +91,7 @@ ADMIN.register('events', 'tab.events', async (box) => {
     document.getElementById('statsbody').replaceChildren(
       h('p', {}, h('strong', {}, t('events.stats_total', { n: s.total })), s.total ? ` · ${t('events.stats_units', { n: PH.fmtNum(s.units) })}` : ''),
       s.byDrink.length ? h('table', {}, h('tbody', {}, s.byDrink.map((d) => h('tr', {}, h('td', {}, d.name), h('td', {}, String(d.count)), h('td', { class: 'muted' }, d.units ? `${PH.fmtNum(d.units)} ${t('drinks.units')}` : ''))))) : h('p', { class: 'muted' }, t('counter.empty')),
+      s.byBartender && s.byBartender.length > 1 ? [h('h3', {}, t('events.stats_bartenders')), h('table', {}, h('tbody', {}, s.byBartender.map((b) => h('tr', {}, h('td', {}, b.name), h('td', {}, String(b.count))))))] : '',
       h('p', { class: 'muted' }, t('events.stats_hint')));
   }
 

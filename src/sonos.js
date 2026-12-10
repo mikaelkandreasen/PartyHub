@@ -88,6 +88,21 @@ class Sonos {
     };
   }
 
+  // what is lined up in the Sonos queue, and which track is playing now (1-based, 0 = unknown)
+  async queue(limit = 20) {
+    const t = await this.topology();
+    const [xml, pos] = await Promise.all([
+      this.call(t.host, 'ContentDirectory', 'Browse', [
+        ['ObjectID', 'Q:0'], ['BrowseFlag', 'BrowseDirectChildren'], ['Filter', 'dc:title,dc:creator'],
+        ['StartingIndex', 0], ['RequestedCount', 100], ['SortCriteria', '']]),
+      this.call(t.host, 'AVTransport', 'GetPositionInfo', [['InstanceID', 0]]).catch(() => ''),
+    ]);
+    const didl = unesc(tag(xml, 'Result'));
+    const items = [...didl.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)].map((m) => ({ title: unesc(tag(m[1], 'dc:title')), artist: unesc(tag(m[1], 'dc:creator')) })).filter((i) => i.title);
+    const current = Number(tag(pos, 'Track')) || 0;
+    return { current, total: items.length, items: items.slice(Math.max(0, current - 1), Math.max(0, current - 1) + limit) };
+  }
+
   async transport(action) {
     const map = { play: ['Play', [['InstanceID', 0], ['Speed', 1]]], pause: ['Pause', [['InstanceID', 0]]], next: ['Next', [['InstanceID', 0]]], previous: ['Previous', [['InstanceID', 0]]] };
     if (!map[action]) throw new SonosError('invalid_action');

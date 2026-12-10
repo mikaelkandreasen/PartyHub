@@ -17,35 +17,36 @@ after(() => s.stop());
 
 test('bartender PIN: set, log in, wrong PIN refused, bar token reaches only the bar', async () => {
   assert.equal((await s.call('POST', '/api/bar/login', { pin: '1234' })).json.error, 'no_pin');
-  assert.equal((await s.call('PUT', '/api/settings/pin', { pin: '12' }, admin)).json.error, 'invalid_pin');
-  assert.equal((await s.call('PUT', '/api/settings/pin', { pin: 'abcd' }, admin)).json.error, 'invalid_pin');
-  const set = await s.call('PUT', '/api/settings/pin', { pin: '4821' }, admin);
-  assert.equal(set.json.pinSet, true);
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '12' }, admin)).json.error, 'invalid_pin');
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Anna', pin: 'abcd' }, admin)).json.error, 'invalid_pin');
+  const set = await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '4821' }, admin);
+  assert.equal(set.status, 201);
   assert.equal((await s.call('GET', '/api/me')).json.pinLogin, true);
   assert.equal((await s.call('POST', '/api/bar/login', { pin: '0000' })).status, 401);
   const ok = await s.call('POST', '/api/bar/login', { pin: '4821' });
   assert.equal(ok.status, 200);
+  assert.equal(ok.json.name, 'Anna');
   bar = ok.cookies.find((c) => c.startsWith('ph_bar='));
   assert.ok(bar);
   assert.equal((await s.call('GET', '/api/bar', undefined, bar)).status, 200);
-  for (const [m, u] of [['GET', '/api/drinks'], ['GET', '/api/settings'], ['GET', '/api/export'], ['GET', '/api/audit'], ['GET', '/api/events'], ['GET', '/api/kegs'], ['GET', '/api/backups'], ['PUT', '/api/settings/pin']]) {
-    assert.equal((await s.call(m, u, m === 'GET' ? undefined : { pin: '9999' }, bar)).status, 401, `${m} ${u}`);
+  for (const [m, u] of [['GET', '/api/drinks'], ['GET', '/api/settings'], ['GET', '/api/export'], ['GET', '/api/audit'], ['GET', '/api/events'], ['GET', '/api/kegs'], ['GET', '/api/backups'], ['GET', '/api/bartenders'], ['POST', '/api/bartenders']]) {
+    assert.equal((await s.call(m, u, m === 'GET' ? undefined : { name: 'x', pin: '9999' }, bar)).status, 401, `${m} ${u}`);
   }
   assert.equal((await s.call('GET', '/admin', undefined, bar)).status, 302);
   assert.equal((await s.call('POST', '/api/bar/unlock', { pin: '1111' }, bar)).status, 401);
   assert.equal((await s.call('POST', '/api/bar/unlock', { pin: '4821' }, bar)).status, 200);
   const log = (await s.call('GET', '/api/audit', undefined, admin)).json.entries.map((e) => e.action);
-  assert.ok(log.includes('bar_login') && log.includes('bar_login_failed') && log.includes('bar_pin_set'));
+  assert.ok(log.includes('bar_login') && log.includes('bar_login_failed') && log.includes('bartender_created'));
 });
 
 test('the PIN is not stored in clear text and the lock follows the PIN', async () => {
-  const db = s.app.db.prepare("SELECT value FROM settings WHERE key = 'bar_pin'").get().value;
+  const db = s.app.db.prepare('SELECT pin_hash FROM bartenders').get().pin_hash;
   assert.ok(!db.includes('4821'));
   const b = (await s.call('GET', '/api/bar', undefined, bar)).json;
   assert.equal(b.lockMinutes, 5);
-  await s.call('PUT', '/api/settings', { lockMinutes: 0, sonosHost: '', sonosMaxVolume: 70 }, admin);
+  await s.call('PUT', '/api/settings', { lockMinutes: 0 }, admin);
   assert.equal((await s.call('GET', '/api/bar', undefined, bar)).json.lockMinutes, 0);
-  await s.call('PUT', '/api/settings', { lockMinutes: 7, sonosHost: '', sonosMaxVolume: 70 }, admin);
+  await s.call('PUT', '/api/settings', { lockMinutes: 7 }, admin);
 });
 
 test('PIN login is rate limited', async () => {

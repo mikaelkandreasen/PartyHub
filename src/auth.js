@@ -42,15 +42,18 @@ function makeAuth({ adminPassword, sessionSecret }) {
   }
 
   // Bar token: lets a kiosk browser run the bar view only, never the admin pages.
-  function issueBar() {
-    const body = `bar.${Date.now() + BAR_TTL_MS}`;
+  // The token names the bartender (0 = the admin's kiosk): bar.<id>.<expires>.<signature>
+  function issueBar(id = 0) {
+    const body = `bar.${Number(id) || 0}.${Date.now() + BAR_TTL_MS}`;
     return `${body}.${sign(`bar:${body}`)}`;
   }
+  // Returns the bartender id (0 = admin kiosk), or null when the token is missing, forged or expired.
   function verifyBar(value) {
     const parts = String(value || '').split('.');
-    if (parts.length !== 3 || parts[0] !== 'bar') return false;
-    const [, exp, sig] = parts;
-    return sigOk(sig, sign(`bar:bar.${exp}`)) && Number(exp) > Date.now();
+    if (parts.length !== 4 || parts[0] !== 'bar') return null;
+    const [, id, exp, sig] = parts;
+    if (!/^\d{1,9}$/.test(id)) return null;
+    return sigOk(sig, sign(`bar:bar.${id}.${exp}`)) && Number(exp) > Date.now() ? Number(id) : null;
   }
   function barCookieHeader(value, secure) {
     const f = flags(value ? BAR_TTL_MS : 0, secure);

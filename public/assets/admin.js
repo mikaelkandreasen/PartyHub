@@ -167,7 +167,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const main = document.getElementById('main');
   const box = h('div', {});
   const tabs = h('nav', { class: 'tabs', 'aria-label': t('nav.admin') }, ADMIN.sections.map((s) => h('a', { href: `#${s.id}`, 'data-id': s.id }, t(s.titleKey))));
-  main.replaceChildren(tabs, box);
+  const banner = h('div', { class: 'alertbanner', hidden: true, role: 'alert' });
+  main.replaceChildren(banner, tabs, box);
+  // open alarms from the monitoring show above the tabs on every admin page
+  async function alarms() {
+    try {
+      const { alerts } = await PH.api('/api/alerts');
+      banner.hidden = !alerts.length;
+      banner.replaceChildren(h('strong', {}, `⚠ ${t('monitor.banner', { n: alerts.length })} `), alerts.slice(0, 3).map((a) => a.message).join(' · '), ' ', h('a', { href: '#monitor' }, t('monitor.open')));
+    } catch { banner.hidden = true; }
+  }
+  alarms(); setInterval(alarms, 30000);
   async function show() {
     const cur = ADMIN.sections.find((s) => s.id === location.hash.slice(1)) || ADMIN.sections[0];
     for (const a of tabs.children) a.classList.toggle('on', a.dataset.id === cur.id);

@@ -149,5 +149,13 @@ window.BarTools = (() => {
     refresh();
   }
 
-  return { openStock, openCounter, kegCards, openMusic, openOrders };
+  // ---------------------------------------------------------------- alarms
+  function openAlerts(list) {
+    const since = (ts) => { const m = Math.max(0, Math.round((Date.now() - ts) / 60000)); return m < 1 ? t('orders.now') : t('orders.min_ago', { n: m }); };
+    toolDialog('alerts.title', [h('p', { class: 'muted' }, t('alerts.hint')), list.length ? h('div', {}, list.map((a) => h('div', { class: `ord al-${a.severity}` },
+      h('div', { class: 'top' }, h('strong', {}, a.message), h('span', { class: 'muted' }, since(a.firstAt))))))
+      : h('p', { class: 'muted' }, t('alerts.none'))]);
+  }
+
+  return { openStock, openCounter, kegCards, openMusic, openOrders, openAlerts };
 })();

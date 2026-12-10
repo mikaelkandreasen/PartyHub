@@ -4,6 +4,14 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.5.0
+
+- **Several bartenders with their own PINs** (up to 20). Pours and orders record who made them; event statistics are split per bartender. The old single PIN becomes the bartender "Bartender". `PUT /api/settings/pin` is removed in favour of `/api/bartenders`.
+- **Restore from the screen:** Download and Restore per daily copy, and *Make a copy now*. A safety copy is taken before a restore; sign-in, two-factor and logs are untouched; older copies restore, newer ones are refused.
+- **Monitoring and alarms:** links, Sonos, internet, disk, backup age, kegs and waiting orders, with alarms in Admin and on the bar page and an optional ntfy-compatible webhook. Migration 4 adds the bartenders and alarms tables.
+- **Display page** (`/display?k=...`) for a TV: top 10 drinks, karaoke queue (direct from Karaoke Eternal), Sonos queue, photobooth slideshow, menu QR and ready orders. Needs the Photobooth display-feed patch (0.12.0) for pictures.
+- Tested in a browser at 1920x1080, 1366x768, 1024x768, 768x1024 and 390x844 (bar, admin tabs, alarms, display) with no overflow. The Karaoke Eternal client was tested against a simulated server only.
+
 ## 0.4.0
 
 - **Ordering from the QR menu:** guests choose drinks, type a name and (if the admin wants it) pick a table from the admin's table list, then follow the order on their phone (received, being made, ready) and can cancel while it is new. The bar gets an **Orders** queue with a badge, flash and beep for new orders; *Ready* counts the drinks in the pour counter once. Admin switches: ordering on/off, table required on/off, the table list and an optional menu address for the QR code (a LAN address keeps ordering working without internet). Guests cannot order drinks that are out of stock or not on the active event; limits per phone and on open orders.

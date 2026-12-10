@@ -8,6 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Sonos, SonosError, validHost } = require('./sonos');
 const { alcoholStats, stockKeys } = require('./ingredients');
+const { registerMonitor } = require('./monitor');
+const { registerDisplay } = require('./display');
 
 const MAX_IMAGE = 400 * 1024;
 const MAX_KEGS = 3;
@@ -15,39 +17,88 @@ const IMAGE_TYPES = { 'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2
 const sniffOk = (mime, buf) => !!IMAGE_TYPES[mime] && buf.length > 12 && IMAGE_TYPES[mime](buf);
 
 function registerFeatures(ctx) {
-  const { route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str, parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut } = ctx;
+  const { route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str, parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf } = ctx;
   const actor = (admin) => (admin ? 'admin' : 'bar');
   const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
   const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
-  // ------------------------------------------------------------ bar PIN (bartender role)
+  // ------------------------------------------------------------ bartenders (each with an own PIN)
   const pinLimiter = U.limiter(5, 10 * 60 * 1000);
+  const MAX_BARTENDERS = 20;
   const hashPin = (pin) => { const salt = crypto.randomBytes(16); return `${salt.toString('hex')}:${crypto.scryptSync(pin, salt, 32).toString('hex')}`; };
-  function pinOk(pin) {
-    const stored = setting('bar_pin');
-    if (!stored) return false;
-    const [salt, hash] = stored.split(':');
+  const pinMatches = (pin, stored) => {
+    const [salt, hash] = String(stored).split(':');
     const got = crypto.scryptSync(String(pin ?? ''), Buffer.from(salt, 'hex'), 32);
     return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
+  };
+  const bartenderByPin = (pin) => rows('SELECT * FROM bartenders WHERE active = 1 ORDER BY id').find((b) => pinMatches(pin, b.pin_hash)) || null;
+  const pinSet = () => !!row('SELECT 1 AS x FROM bartenders WHERE active = 1');
+  const bartenderOut = (b) => ({ id: b.id, name: b.name, active: !!b.active });
+  // the PIN that existed before 0.5 becomes the bartender "Bartender"
+  if (setting('bar_pin') && !row('SELECT 1 AS x FROM bartenders')) {
+    run('INSERT INTO bartenders (name, pin_hash, active, created_at) VALUES (?,?,1,?)', 'Bartender', setting('bar_pin'), Date.now());
+    run("DELETE FROM settings WHERE key = 'bar_pin'");
   }
-  const pinSet = () => !!setting('bar_pin');
+  // who is behind this request: a bartender's name, or "Admin"
+  const who = (req) => { const id = barIdOf(req); const b = id ? row('SELECT name FROM bartenders WHERE id = ?', id) : null; return b ? b.name : 'Admin'; };
 
   route('POST', '/api/bar/login', PUBLIC, async ({ req, res, ip }) => {
     if (pinLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     const body = await U.readJson(req);
     if (!pinSet()) throw U.httpError(403, 'no_pin');
-    if (!pinOk(body.pin)) { pinLimiter.record(ip); audit(db, 'anonymous', ip, 'bar_login_failed'); throw U.httpError(401, 'wrong_pin'); }
+    const b = bartenderByPin(body.pin);
+    if (!b) { pinLimiter.record(ip); audit(db, 'anonymous', ip, 'bar_login_failed'); throw U.httpError(401, 'wrong_pin'); }
     pinLimiter.reset(ip);
-    audit(db, 'bar', ip, 'bar_login');
-    res.setHeader('Set-Cookie', auth.barCookieHeader(auth.issueBar(), isHttps(req)));
-    U.sendJson(res, 200, { ok: true });
+    audit(db, 'bar', ip, 'bar_login', { bartender: b.name });
+    res.setHeader('Set-Cookie', auth.barCookieHeader(auth.issueBar(b.id), isHttps(req)));
+    U.sendJson(res, 200, { ok: true, name: b.name });
   });
+  // Unlocking with another bartender's PIN switches to that bartender, so drinks are counted on the right name.
   route('POST', '/api/bar/unlock', BAR, async ({ req, res, ip }) => {
     if (pinLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     const body = await U.readJson(req);
     if (!pinSet()) { U.sendJson(res, 200, { ok: true }); return; }
-    if (!pinOk(body.pin)) { pinLimiter.record(ip); audit(db, 'bar', ip, 'bar_unlock_failed'); throw U.httpError(401, 'wrong_pin'); }
+    const b = bartenderByPin(body.pin);
+    if (!b) { pinLimiter.record(ip); audit(db, 'bar', ip, 'bar_unlock_failed'); throw U.httpError(401, 'wrong_pin'); }
     pinLimiter.reset(ip);
+    res.setHeader('Set-Cookie', auth.barCookieHeader(auth.issueBar(b.id), isHttps(req)));
+    U.sendJson(res, 200, { ok: true, name: b.name });
+  });
+
+  const parsePin = (v) => { const pin = String(v ?? '').trim(); if (!/^\d{4,12}$/.test(pin)) throw U.httpError(400, 'invalid_pin'); return pin; };
+  const pinFree = (pin, exceptId) => { if (rows('SELECT * FROM bartenders').some((b) => b.id !== exceptId && pinMatches(pin, b.pin_hash))) throw U.httpError(409, 'pin_in_use'); };
+  route('GET', '/api/bartenders', ADMIN, ({ res }) => U.sendJson(res, 200, { bartenders: rows('SELECT * FROM bartenders ORDER BY name COLLATE NOCASE').map(bartenderOut) }));
+  route('POST', '/api/bartenders', ADMIN, async ({ req, res, ip }) => {
+    const b = await U.readJson(req);
+    const name = str(b.name, 30);
+    if (!name) throw U.httpError(400, 'invalid_name');
+    if (row('SELECT COUNT(*) AS n FROM bartenders').n >= MAX_BARTENDERS) throw U.httpError(400, 'too_many_bartenders');
+    if (row('SELECT 1 AS x FROM bartenders WHERE name = ?', name)) throw U.httpError(409, 'name_in_use');
+    const pin = parsePin(b.pin);
+    pinFree(pin, 0);
+    const id = run('INSERT INTO bartenders (name, pin_hash, active, created_at) VALUES (?,?,1,?)', name, hashPin(pin), Date.now()).lastInsertRowid;
+    audit(db, 'admin', ip, 'bartender_created', { name });
+    U.sendJson(res, 201, bartenderOut(row('SELECT * FROM bartenders WHERE id = ?', id)));
+  });
+  route('PUT', '/api/bartenders/:id', ADMIN, async ({ req, res, params, ip }) => {
+    const cur = row('SELECT * FROM bartenders WHERE id = ?', Number(params.id));
+    if (!cur) throw U.httpError(404, 'not_found');
+    const b = await U.readJson(req);
+    const name = b.name !== undefined ? str(b.name, 30) : cur.name;
+    if (!name) throw U.httpError(400, 'invalid_name');
+    if (row('SELECT 1 AS x FROM bartenders WHERE name = ? AND id != ?', name, cur.id)) throw U.httpError(409, 'name_in_use');
+    let hash = cur.pin_hash;
+    if (b.pin !== undefined && String(b.pin) !== '') { const pin = parsePin(b.pin); pinFree(pin, cur.id); hash = hashPin(pin); }
+    const active = b.active !== undefined ? (b.active ? 1 : 0) : cur.active;
+    run('UPDATE bartenders SET name = ?, pin_hash = ?, active = ? WHERE id = ?', name, hash, active, cur.id);
+    audit(db, 'admin', ip, 'bartender_updated', { name, active: !!active, pinChanged: hash !== cur.pin_hash });
+    U.sendJson(res, 200, bartenderOut(row('SELECT * FROM bartenders WHERE id = ?', cur.id)));
+  });
+  route('DELETE', '/api/bartenders/:id', ADMIN, ({ res, params, ip }) => {
+    const cur = row('SELECT * FROM bartenders WHERE id = ?', Number(params.id));
+    if (!cur) throw U.httpError(404, 'not_found');
+    run('DELETE FROM bartenders WHERE id = ?', cur.id);
+    audit(db, 'admin', ip, 'bartender_deleted', { name: cur.name });
     U.sendJson(res, 200, { ok: true });
   });
 
@@ -82,16 +133,6 @@ function registerFeatures(ctx) {
     audit(db, 'admin', ip, 'settings_updated');
     U.sendJson(res, 200, settingsOut());
   });
-  route('PUT', '/api/settings/pin', ADMIN, async ({ req, res, ip }) => {
-    const pin = String((await U.readJson(req)).pin ?? '').trim();
-    if (pin === '') { run("DELETE FROM settings WHERE key = 'bar_pin'"); audit(db, 'admin', ip, 'bar_pin_removed'); } else {
-      if (!/^\d{4,12}$/.test(pin)) throw U.httpError(400, 'invalid_pin');
-      setSetting('bar_pin', hashPin(pin));
-      audit(db, 'admin', ip, 'bar_pin_set');
-    }
-    U.sendJson(res, 200, settingsOut());
-  });
-
   // ------------------------------------------------------------ images
   route('PUT', '/api/drinks/:id/image', ADMIN, async ({ req, res, params, ip }) => {
     if (!row('SELECT id FROM drinks WHERE id = ?', params.id)) throw U.httpError(404, 'not_found');
@@ -263,13 +304,14 @@ function registerFeatures(ctx) {
     if (!o) throw U.httpError(404, 'not_found');
     const status = String((await U.readJson(req)).status || '');
     if (!(NEXT[o.status] || []).includes(status)) throw U.httpError(409, 'invalid_status');
+    const by = who(req);
     tx(() => {
-      run('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?', status, Date.now(), o.id);
+      run('UPDATE orders SET status = ?, updated_at = ?, bartender = ? WHERE id = ?', status, Date.now(), status === 'cancelled' || status === 'preparing' ? o.bartender : by, o.id);
       // a finished order counts as made drinks, once
       if (status === 'ready' && !o.poured) {
         for (const it of JSON.parse(o.items)) {
           const d = row('SELECT id, name FROM drinks WHERE id = ?', it.id);
-          for (let i = 0; i < it.qty; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id) VALUES (?,?,?,?)', Date.now(), it.id, d ? d.name : it.name, o.event_id);
+          for (let i = 0; i < it.qty; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender) VALUES (?,?,?,?,?)', Date.now(), it.id, d ? d.name : it.name, o.event_id, by);
         }
         run('UPDATE orders SET poured = 1 WHERE id = ?', o.id);
       }
@@ -307,7 +349,7 @@ function registerFeatures(ctx) {
     const d = row('SELECT id, name FROM drinks WHERE id = ?', String(b.drinkId || ''));
     if (!d) throw U.httpError(404, 'not_found');
     const n = Math.round(num(b.count, 1, 50, 1));
-    for (let i = 0; i < n; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id) VALUES (?,?,?,?)', Date.now(), d.id, d.name, activeEventId());
+    for (let i = 0; i < n; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender) VALUES (?,?,?,?,?)', Date.now(), d.id, d.name, activeEventId(), who(req));
     U.sendJson(res, 200, counters());
   });
   route('POST', '/api/pours/undo', BAR, ({ res }) => {
@@ -333,7 +375,8 @@ function registerFeatures(ctx) {
       units += u;
       return { id: r.id, name: r.name, count: r.n, units: Math.round(u * 10) / 10 };
     });
-    U.sendJson(res, 200, { total: list.reduce((s, r) => s + r.n, 0), units: Math.round(units * 10) / 10, byDrink });
+    const byBartender = rows(`SELECT bartender AS name, COUNT(*) AS n FROM pours ${where} GROUP BY bartender ORDER BY n DESC`, ...args).map((r) => ({ name: r.name || '–', count: r.n }));
+    U.sendJson(res, 200, { total: list.reduce((s, r) => s + r.n, 0), units: Math.round(units * 10) / 10, byDrink, byBartender });
   });
 
   // ------------------------------------------------------------ kegs (draught beer)
@@ -489,7 +532,7 @@ function registerFeatures(ctx) {
   });
 
   // ------------------------------------------------------------ bar data (everything the bar view needs in one call)
-  route('GET', '/api/bar', BAR, ({ res }) => {
+  route('GET', '/api/bar', BAR, ({ req, res }) => {
     const out = outKeys();
     const drinks = listDrinks(true).map((d) => ({ ...d, missing: stockKeys(d.ingredients).filter((k) => out.has(k)) }));
     const id = activeEventId();
@@ -502,6 +545,7 @@ function registerFeatures(ctx) {
       lockMinutes: pinSet() ? Number(setting('lock_minutes') ?? 5) : 0,
       musicConfigured: !!setting('sonos_host'),
       ordering: ordersOn(),
+      bartender: who(req),
     });
   });
 
@@ -604,19 +648,22 @@ function registerFeatures(ctx) {
   // ------------------------------------------------------------ automatic backups (a consistent copy of the database)
   const backupDir = path.join(cfg.dataDir, 'backups');
   const BACKUP_RE = /^partyhub-\d{4}-\d{2}-\d{2}\.db$/;
+  const SAFETY_RE = /^before-restore-\d{8}-\d{9}\.db$/;
+  const fileInfo = (name) => { const st = fs.statSync(path.join(backupDir, name)); return { name, size: st.size, at: st.mtimeMs, safety: SAFETY_RE.test(name) }; };
   const listBackups = () => {
     try {
-      return fs.readdirSync(backupDir).filter((f) => BACKUP_RE.test(f)).sort().reverse()
-        .map((name) => { const s = fs.statSync(path.join(backupDir, name)); return { name, size: s.size, at: s.mtimeMs }; });
+      const all = fs.readdirSync(backupDir).filter((f) => BACKUP_RE.test(f) || SAFETY_RE.test(f)).map(fileInfo);
+      return all.sort((a, b) => b.at - a.at || (a.name < b.name ? 1 : -1));
     } catch { return []; }
   };
+  const dailyBackups = () => listBackups().filter((b) => !b.safety);
   function backupNow() {
     fs.mkdirSync(backupDir, { recursive: true });
     const name = `partyhub-${new Date().toISOString().slice(0, 10)}.db`;
     const file = path.join(backupDir, name);
     fs.rmSync(file, { force: true });
     db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-    for (const old of listBackups().slice(cfg.backupKeep)) fs.rmSync(path.join(backupDir, old.name), { force: true });
+    for (const old of dailyBackups().slice(cfg.backupKeep)) fs.rmSync(path.join(backupDir, old.name), { force: true });
     return name;
   }
   const dailyBackup = () => {
@@ -628,14 +675,85 @@ function registerFeatures(ctx) {
   dailyBackup();
   const backupTimer = setInterval(dailyBackup, 6 * 3600 * 1000);
   backupTimer.unref();
+  const lastBackupAt = () => { const d = dailyBackups()[0]; return d ? d.at : 0; };
   route('GET', '/api/backups', ADMIN, ({ res }) => U.sendJson(res, 200, { backups: listBackups(), keep: cfg.backupKeep }));
   route('POST', '/api/backups', ADMIN, ({ res, ip }) => {
     const name = backupNow();
     audit(db, 'admin', ip, 'backup_manual', { name });
     U.sendJson(res, 200, { name, backups: listBackups() });
   });
+  route('GET', '/api/backups/:name', ADMIN, ({ res, params, ip }) => {
+    if (!BACKUP_RE.test(params.name) && !SAFETY_RE.test(params.name)) throw U.httpError(404, 'not_found');
+    const file = path.join(backupDir, params.name);
+    if (!fs.existsSync(file)) throw U.httpError(404, 'not_found');
+    const buf = fs.readFileSync(file);
+    audit(db, 'admin', ip, 'backup_downloaded', { name: params.name });
+    res.writeHead(200, { 'Content-Type': 'application/vnd.sqlite3', 'Content-Length': buf.length, 'Content-Disposition': `attachment; filename="${params.name}"`, 'Cache-Control': 'no-store' });
+    res.end(buf);
+  });
 
-  return { stop() { clearInterval(backupTimer); }, activeEventId, counters };
+  // Restore: copy the data tables from a chosen database copy into the live database in one transaction.
+  // The sign-in secrets (password two-factor), the audit log and the login history stay as they are now, so a restore cannot lock you out.
+  // A copy from an older version works (columns that did not exist yet get their defaults); a copy from a newer version is refused.
+  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders'];
+  const q = (id) => `"${String(id).replace(/"/g, '""')}"`;
+  route('POST', '/api/backups/:name/restore', ADMIN, async ({ req, res, params, ip }) => {
+    if (!BACKUP_RE.test(params.name) && !SAFETY_RE.test(params.name)) throw U.httpError(404, 'not_found');
+    const body = await U.readJson(req);
+    if (body.confirm !== true) throw U.httpError(400, 'confirm_required');
+    const file = path.join(backupDir, params.name);
+    if (!fs.existsSync(file)) throw U.httpError(404, 'not_found');
+    const d = new Date();
+    const pad = (n, w = 2) => String(n).padStart(w, '0');
+    const safety = `before-restore-${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}${pad(d.getUTCMilliseconds(), 3)}.db`;
+    const safetyFile = path.join(backupDir, safety);
+    try { db.exec(`ATTACH DATABASE '${file.replace(/'/g, "''")}' AS bk`); } catch { throw U.httpError(400, 'backup_damaged'); }
+    const counts = {};
+    try {
+      let chk;
+      try { chk = db.prepare('PRAGMA bk.integrity_check').all(); } catch { throw U.httpError(400, 'backup_damaged'); }
+      if (chk.length !== 1 || chk[0].integrity_check !== 'ok') throw U.httpError(400, 'backup_damaged');
+      let bkVersion;
+      try { bkVersion = db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM bk.schema_migrations').get().v; } catch { throw U.httpError(400, 'backup_damaged'); }
+      const myVersion = db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM main.schema_migrations').get().v;
+      if (bkVersion > myVersion) throw U.httpError(409, 'backup_newer');
+      db.exec(`VACUUM INTO '${safetyFile.replace(/'/g, "''")}'`);   // the way back
+      for (const old of listBackups().filter((b) => b.safety).slice(3)) fs.rmSync(path.join(backupDir, old.name), { force: true });
+      const cols = (schema, t) => db.prepare(`PRAGMA ${schema}.table_info(${q(t)})`).all().map((c) => c.name);
+      db.exec('PRAGMA foreign_keys = OFF');
+      db.exec('BEGIN');
+      try {
+        for (const t of RESTORE_TABLES) {
+          const theirs = cols('bk', t);
+          if (!theirs.length) continue;
+          const shared = cols('main', t).filter((c) => theirs.includes(c)).map(q).join(', ');
+          db.exec(`DELETE FROM main.${q(t)}`);
+          db.exec(`INSERT INTO main.${q(t)} (${shared}) SELECT ${shared} FROM bk.${q(t)}`);
+          counts[t] = db.prepare(`SELECT COUNT(*) AS n FROM main.${q(t)}`).get().n;
+        }
+        db.exec("DELETE FROM main.settings WHERE key NOT LIKE 'totp\\_%' ESCAPE '\\'");
+        db.exec("INSERT INTO main.settings (key, value) SELECT key, value FROM bk.settings WHERE key NOT LIKE 'totp\\_%' ESCAPE '\\' AND key != 'bar_pin'");
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+      db.exec('DETACH DATABASE bk');
+    }
+    audit(db, 'admin', ip, 'backup_restored', { name: params.name, safetyCopy: safety });
+    U.sendJson(res, 200, { ok: true, restored: params.name, safetyCopy: safety, counts, backups: listBackups() });
+  });
+
+  const monitor = registerMonitor({
+    route, ADMIN, BAR, db, row, rows, run, setting, setSetting, audit, U, cfg, str, listLinks, lastBackupAt,
+    kegState: () => rows('SELECT * FROM kegs WHERE active = 1').map(kegOut),
+  });
+
+  const display = registerDisplay({
+    route, ADMIN, PUBLIC, db, row, rows, run, setting, setSetting, audit, U, cfg, str, sonosOf, activeEventId, barIdOf,
+    menuUrl: baseUrl,
+  });
+
+  return { stop() { clearInterval(backupTimer); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
 }
 
 module.exports = { registerFeatures };

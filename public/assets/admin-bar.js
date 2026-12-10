@@ -5,27 +5,34 @@ ADMIN.register('bar', 'tab.bar', async (box) => {
   const { t, api, h, errorText } = PH;
   let st = await api('/api/settings');
 
-  // ---- PIN and lock
-  const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'new-password', 'aria-label': t('barcfg.pin') });
-  const lock = h('input', { type: 'number', min: 0, max: 240, value: st.lockMinutes, 'aria-label': t('barcfg.lock') });
+  // ---- bartenders: each has a name and an own PIN
   const pmsg = h('p', { class: 'msg', role: 'status' });
-  const pinState = h('p', {});
-  const showPin = () => { pinState.className = st.pinSet ? 'ok' : 'muted'; pinState.textContent = st.pinSet ? '✓ ' + t('barcfg.pin_on') : t('barcfg.pin_off'); };
-  showPin();
   const say = (cls, text) => { pmsg.className = `msg ${cls}`; pmsg.textContent = text; };
-  const pinCard = h('div', { class: 'card' }, h('p', { class: 'muted' }, t('barcfg.intro')), pinState,
-    h('label', {}, t('barcfg.pin')), pin,
-    h('div', { class: 'row', style: 'margin-top:.75rem' },
-      h('button', { class: 'primary', type: 'button', onclick: async () => {
-        try { st = await api('/api/settings/pin', { method: 'PUT', body: { pin: pin.value } }); pin.value = ''; showPin(); say('ok', t('barcfg.pin_saved')); } catch (ex) { say('error', ex.code === 'invalid_pin' ? t('error.invalid_pin') : errorText(ex)); }
-      } }, t('barcfg.pin_save')),
-      h('button', { class: 'danger', type: 'button', onclick: async () => {
-        try { st = await api('/api/settings/pin', { method: 'PUT', body: { pin: '' } }); showPin(); say('ok', t('barcfg.pin_removed')); } catch (ex) { say('error', errorText(ex)); }
-      } }, t('barcfg.pin_remove'))),
+  const codeText = (ex) => (ex.code && t(`error.${ex.code}`) !== `error.${ex.code}` ? t(`error.${ex.code}`) : errorText(ex));
+  const bbox = h('div', {});
+  const newName = h('input', { maxlength: 30, placeholder: t('bartenders.name'), 'aria-label': t('bartenders.name') });
+  const newPin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'new-password', placeholder: t('barcfg.pin'), 'aria-label': t('barcfg.pin') });
+  const run = async (fn, ok) => { try { await fn(); if (ok) say('ok', ok); await loadBartenders(); } catch (ex) { say('error', codeText(ex)); } };
+  async function loadBartenders() {
+    const { bartenders } = await api('/api/bartenders');
+    bbox.replaceChildren(bartenders.length ? h('div', {}, bartenders.map((b) => {
+      const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'new-password', placeholder: t('bartenders.new_pin'), 'aria-label': t('bartenders.new_pin') });
+      return h('div', { class: 'brow' },
+        h('strong', { class: b.active ? '' : 'muted' }, b.name, b.active ? '' : ` (${t('bartenders.off')})`), pin,
+        h('button', { type: 'button', onclick: () => run(() => api(`/api/bartenders/${b.id}`, { method: 'PUT', body: { pin: pin.value } }), t('bartenders.pin_saved')) }, t('bartenders.change_pin')),
+        h('button', { type: 'button', onclick: () => run(() => api(`/api/bartenders/${b.id}`, { method: 'PUT', body: { active: !b.active } })) }, b.active ? t('bartenders.switch_off') : t('bartenders.switch_on')),
+        h('button', { type: 'button', class: 'danger', onclick: () => { if (confirm(t('bartenders.delete_confirm', { name: b.name }))) run(() => api(`/api/bartenders/${b.id}`, { method: 'DELETE' })); } }, t('common.delete')));
+    })) : h('p', { class: 'muted' }, t('bartenders.none')));
+  }
+  const lock = h('input', { type: 'number', min: 0, max: 240, value: st.lockMinutes, 'aria-label': t('barcfg.lock') });
+  const pinCard = h('div', { class: 'card' }, h('p', { class: 'muted' }, t('bartenders.intro')), bbox,
+    h('div', { class: 'brow add' }, newName, newPin,
+      h('button', { class: 'primary', type: 'button', onclick: () => run(async () => { await api('/api/bartenders', { method: 'POST', body: { name: newName.value, pin: newPin.value } }); newName.value = ''; newPin.value = ''; }, t('bartenders.added')) }, t('bartenders.add'))),
     h('label', {}, t('barcfg.lock')), lock, h('p', { class: 'muted' }, t('barcfg.lock_hint')),
     h('button', { class: 'primary', type: 'button', onclick: async () => {
       try { st = await ADMIN.saveSettings({ lockMinutes: Number(lock.value) }); say('ok', t('barcfg.saved')); } catch (ex) { say('error', errorText(ex)); }
     } }, t('common.save')), pmsg);
+  await loadBartenders();
 
   // ---- kegs
   const kmsg = h('p', { class: 'msg', role: 'status' });

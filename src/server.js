@@ -119,7 +119,13 @@ function createApp(overrides = {}) {
 
   const cookiesOf = (req) => U.parseCookies(req.headers.cookie);
   const isAdmin = (req) => auth.verify(cookiesOf(req)[auth.COOKIE]);
-  const hasBarToken = (req) => auth.verifyBar(cookiesOf(req)[auth.BAR_COOKIE]);
+  // Bartender id from the bar cookie: 0 = the admin's kiosk, null = no valid token. A removed or switched-off bartender stops at once.
+  const barIdOf = (req) => {
+    const id = auth.verifyBar(cookiesOf(req)[auth.BAR_COOKIE]);
+    if (id === null || id === 0) return id;
+    return row('SELECT id FROM bartenders WHERE id = ? AND active = 1', id) ? id : null;
+  };
+  const hasBarToken = (req) => barIdOf(req) !== null;
 
   const drinkOut = (d) => ({
     id: d.id, name: d.name, emoji: d.emoji, category: d.category, glass: d.glass, garnish: d.garnish,
@@ -342,7 +348,7 @@ function createApp(overrides = {}) {
     U.sendJson(res, 200, { ok: true });
   });
   route('GET', '/api/me', PUBLIC, ({ req, res }) => U.sendJson(res, 200, {
-    authenticated: !!isAdmin(req), version: cfg.version, pinLogin: !!setting('bar_pin'), twofaMissing: !!isAdmin(req) && cfg.require2fa && !twofaEnabled(),
+    authenticated: !!isAdmin(req), version: cfg.version, pinLogin: !!row('SELECT 1 AS x FROM bartenders WHERE active = 1'), twofaMissing: !!isAdmin(req) && cfg.require2fa && !twofaEnabled(),
   }));
 
   // --- two-factor (authenticator app): setup, enable, disable
@@ -430,7 +436,7 @@ function createApp(overrides = {}) {
 
   const features = registerFeatures({
     route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str,
-    parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut,
+    parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf,
   });
 
   // ---------------------------------------------------------------- dispatcher
@@ -487,7 +493,7 @@ function createApp(overrides = {}) {
           .replaceAll('__LANG__', cfg.defaultLang);
         const headers = { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' };
         if (r.opts.enter) {
-          const cookies = [auth.barCookieHeader(auth.issueBar(), isHttps(req))];
+          const cookies = [auth.barCookieHeader(auth.issueBar(admin ? 0 : barIdOf(req) || 0), isHttps(req))];
           if (admin) {
             endAdminSession(admin, 'bar');
             cookies.push(auth.cookieHeader('', isHttps(req)));

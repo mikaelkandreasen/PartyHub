@@ -20,8 +20,20 @@ ADMIN.register('backup', 'tab.backup', async (box) => {
 
   async function loadBackups() {
     const { backups, keep } = await api('/api/backups');
-    list.replaceChildren(h('p', { class: 'muted' }, t('backup.auto', { n: keep })),
-      backups.length ? h('table', {}, h('tbody', {}, backups.map((b) => h('tr', {}, h('td', {}, h('code', {}, b.name)), h('td', {}, `${Math.max(1, Math.round(b.size / 1024))} KB`), h('td', {}, PH.fmtTime(b.at)))))) : h('p', { class: 'muted' }, t('backup.none')));
+    const daily = backups.filter((b) => !b.safety)[0];
+    const restore = async (b) => {
+      if (!confirm(t('backup.restore_confirm', { name: b.name }))) return;
+      try {
+        const r = await api(`/api/backups/${encodeURIComponent(b.name)}/restore`, { method: 'POST', body: { confirm: true } });
+        say('ok', t('backup.restored', { name: b.name, safety: r.safetyCopy }));
+        setTimeout(() => location.reload(), 2500);
+      } catch (ex) { say('error', t(`error.${ex.code}`) !== `error.${ex.code}` ? t(`error.${ex.code}`) : errorText(ex)); }
+    };
+    list.replaceChildren(h('p', { class: 'muted' }, t('backup.auto', { n: keep })), daily ? h('p', { class: 'muted' }, t('backup.last', { time: PH.fmtTime(daily.at) })) : '',
+      backups.length ? h('div', { style: 'overflow-x:auto' }, h('table', {}, h('tbody', {}, backups.map((b) => h('tr', {},
+        h('td', {}, h('code', {}, b.name), b.safety ? h('span', { class: 'safety-tag' }, t('backup.safety')) : ''),
+        h('td', {}, `${Math.max(1, Math.round(b.size / 1024))} KB`), h('td', {}, PH.fmtTime(b.at)),
+        h('td', { class: 'actions' }, h('a', { class: 'btn', href: `/api/backups/${encodeURIComponent(b.name)}`, download: b.name }, t('backup.download')), h('button', { type: 'button', class: 'danger', onclick: () => restore(b) }, t('backup.restore')))))))) : h('p', { class: 'muted' }, t('backup.none')));
   }
 
   box.replaceChildren(h('h2', {}, t('backup.title')),
@@ -30,6 +42,6 @@ ADMIN.register('backup', 'tab.backup', async (box) => {
         h('a', { class: 'btn primary', href: '/api/export', download: '' }, t('backup.export')),
         h('button', { type: 'button', onclick: () => file.click() }, t('backup.import')), file), msg),
     h('h2', {}, t('backup.db_title')),
-    h('div', { class: 'card' }, list, h('button', { type: 'button', onclick: async () => { try { await api('/api/backups', { method: 'POST', body: {} }); await loadBackups(); say('ok', t('backup.made')); } catch (ex) { say('error', errorText(ex)); } } }, t('backup.now'))));
+    h('div', { class: 'card' }, list, h('button', { type: 'button', class: 'primary', onclick: async () => { try { await api('/api/backups', { method: 'POST', body: {} }); await loadBackups(); say('ok', t('backup.made')); } catch (ex) { say('error', errorText(ex)); } } }, t('backup.now'))));
   await loadBackups();
 });

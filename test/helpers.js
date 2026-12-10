@@ -8,7 +8,7 @@ const { createApp } = require('../src/server');
 // Starts the app on a random port with a fresh data directory.
 async function start(overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-'));
-  const app = createApp({ dataDir: dir, adminPassword: 'pw', sessionSecret: 's', geoLookup: false, ...overrides });
+  const app = createApp({ dataDir: dir, adminPassword: 'pw', sessionSecret: 's', geoLookup: false, monitorIntervalMs: 0, ...overrides });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const call = async (method, url, body, cookie, headers = {}) => {

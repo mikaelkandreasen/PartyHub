@@ -125,6 +125,31 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 4,
+    sql: `
+      CREATE TABLE bartenders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        pin_hash TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      );
+      ALTER TABLE pours ADD COLUMN bartender TEXT NOT NULL DEFAULT '';
+      ALTER TABLE orders ADD COLUMN bartender TEXT NOT NULL DEFAULT '';
+      CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        params TEXT NOT NULL DEFAULT '{}',
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        resolved_at INTEGER,
+        notified INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX alerts_open ON alerts (resolved_at, key);
+    `,
+  },
 ];
 
 function migrate(db, file) {

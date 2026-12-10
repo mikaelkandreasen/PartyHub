@@ -36,10 +36,12 @@
   const counterBtn = h('button', { type: 'button', onclick: () => BarTools.openCounter(data, () => { renderTiles(); renderTopCounter(); }) });
   const musicBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openMusic(data) }, '🎵 ' + t('bar.music'));
   const ordersBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openOrders(orders, setOrders) });
+  const alertsBtn = h('button', { type: 'button', class: 'alert', hidden: true, onclick: () => BarTools.openAlerts(alerts) });
+  const whoChip = h('span', { class: 'who', hidden: true });
   const stockBtn = h('button', { type: 'button', onclick: () => BarTools.openStock(() => load(true)) }, '📦 ' + t('bar.stock'));
   topbar.append(
     h('span', { class: 'brand' }, h('img', { class: 'brandlogo', src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM' }), h('span', { class: 'product' }, t('app.name'))),
-    linksBox, ordersBtn, musicBtn, stockBtn, counterBtn, fsBtn,
+    linksBox, alertsBtn, ordersBtn, musicBtn, stockBtn, counterBtn, whoChip, fsBtn,
     h('a', { id: 'adm', class: 'btn', href: '/login?next=/admin&back=/bar' }, t('bar.admin')));
   const offlineBar = h('div', { class: 'offline', hidden: true, role: 'status' }, t('bar.offline'));
   topbar.after(offlineBar);
@@ -63,7 +65,20 @@
     ordersBtn.textContent = `🧾 ${t('bar.orders')}${list.length ? ` (${list.length})` : ''}`;
     ordersBtn.classList.toggle('alert', fresh > 0);
   }
+  // ---- alarms (monitoring): a red button with a number, and a beep when a new critical one appears
+  let alerts = [];
+  let knownAlerts = null;
+  function setAlerts(list) {
+    alerts = list;
+    const ids = new Set(list.map((a) => a.id));
+    if (knownAlerts && list.some((a) => !knownAlerts.has(a.id))) { toast(list.find((a) => !knownAlerts.has(a.id)).message, true); if (list.some((a) => !knownAlerts.has(a.id) && a.severity === 'critical')) beep(); }
+    knownAlerts = ids;
+    alertsBtn.hidden = !list.length;
+    alertsBtn.textContent = `⚠ ${list.length}`;
+    alertsBtn.classList.toggle('crit', list.some((a) => a.severity === 'critical'));
+  }
   async function pollOrders() {
+    try { setAlerts((await api('/api/alerts', { redirectOn401: false })).alerts); } catch { /* offline: keep the last list */ }
     if (!data || !data.ordering) { ordersBtn.hidden = true; return; }
     ordersBtn.hidden = false;
     try { setOrders((await api('/api/orders', { redirectOn401: false })).orders); } catch { /* offline: keep the last list */ }
@@ -162,6 +177,7 @@
       const fresh = await api('/api/bar', { redirectOn401: false });
       if (!data) cat = fresh.event && fresh.event.drinkIds.length ? '__event' : '';
       data = fresh;
+      whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
       offline = false; offlineBar.hidden = true;
       renderAll();
     } catch (ex) {
@@ -204,7 +220,8 @@
     const show = () => { dots.textContent = '•'.repeat(pin.length) || ' '; };
     async function submit() {
       try {
-        await api('/api/bar/unlock', { method: 'POST', body: { pin }, redirectOn401: false });
+        const r = await api('/api/bar/unlock', { method: 'POST', body: { pin }, redirectOn401: false });
+        if (r.name) { whoChip.textContent = `👤 ${r.name}`; whoChip.hidden = false; }
         overlay.remove(); locked = false; touch(); load(true);
       } catch (ex) { err.textContent = ex.code === 'wrong_pin' ? t('lock.wrong') : errorText(ex); pin = ''; show(); }
     }

@@ -108,6 +108,44 @@ with the file. In addition PartyHub makes a consistent copy of the whole databas
 (`/data/backups/partyhub-YYYY-MM-DD.db`) and keeps the last `BACKUP_KEEP` (7). Copy that folder off the NUC if
 you want an off-site backup.
 
+**Restore from the screen:** each daily copy has **Download** and **Restore**. *Make a copy now* runs a backup
+immediately. Restore replaces drinks, pictures, links, events, pours, kegs, scenes, stock, orders, tables,
+bartenders and settings with the chosen copy. Your sign-in, two-factor secrets, the audit log and login history
+are never touched. A safety copy (`before-restore-...`, the last 3 are kept) is made first, so a restore can be
+undone by restoring that copy. Copies from older versions work; a copy from a *newer* version is refused. There is
+no upload: restore only works from copies that are on the server (copy a file into `/data/backups/` to use it).
+
+### Bartenders
+Admin > Bar: add up to 20 bartenders, each with a name and their own PIN (4-12 digits, no two alike). Pours and
+orders are recorded with the bartender's name and the event statistics show a split per bartender. Entering
+another PIN on the bar page switches bartender. A bartender can be switched off or deleted at any time. An
+old single PIN from version 0.4 becomes a bartender called "Bartender" on the first start.
+
+### Monitoring and alarms
+PartyHub checks every minute: the quick links (a link can be skipped), the Sonos speaker, internet, free disk,
+the age of the last backup, kegs that are nearly empty or empty, and orders waiting more than 3 minutes. Open
+alarms show as a red bar in Admin and a button on the bar page, and are closed again by themselves. Optionally
+send a message to a **webhook** (works with [ntfy](https://ntfy.sh): a plain-text POST with Title, Priority and
+Tags headers) when an alarm opens and when it closes; choose *warning*, *critical* or *off* under Admin > Monitor.
+A link or the speaker must fail twice, and internet three times, before an alarm opens.
+
+### Display page (TV or second screen)
+Admin > Display gives a link and QR code to `/display?k=...`. Open it on a TV or tablet: top 10 drinks of the
+active event (or the last 12 hours), karaoke now and next, the Sonos queue, a slideshow of photobooth pictures,
+the QR code for the menu, and who has an order ready. It refreshes every 5 seconds, keeps the screen awake and
+shows an *offline* chip if PartyHub cannot be reached. Show or hide each part under Admin > Display. The link is
+a secret: **Make new link** closes the old one. The page itself shows no recipes and no controls.
+
+- **Karaoke:** PartyHub signs in to Karaoke Eternal from the server and reads its queue live. Create a separate,
+  **non-admin** Karaoke Eternal user for it and enter the address, room, user and password under Admin > Display.
+  The password is stored in the settings table of the PartyHub database (so also in the daily copies); it is
+  never shown again or returned by the API. The protocol was built from Karaoke Eternal's source code and tested
+  only against a simulated server, so use *Save and test* before the party.
+- **Photobooth pictures:** the Photobooth app (version 0.12.0 or newer, separate patch) can make a secret,
+  read-only feed per event under *Edit event > Display feed*. Paste that address in Admin > Display. PartyHub
+  fetches the pictures itself, so Photobooth's login and its no-iframe rule are not touched.
+- **Music queue:** read from the Sonos over the local network (no internet needed).
+
 ### Internet and music
 Everything except music works on the local network: the bar page, recipes, orders (with the LAN address above)
 and Sonos control. Streaming from Spotify or radio needs internet; when it is down, music that is already playing
