@@ -111,6 +111,19 @@
     if (open) timer = setInterval(() => track(false), 5000);
   }
 
+  // ---------------------------------------------------------------- Guest DJ: suggest a song
+  function requestCard() {
+    const name = h('input', { maxlength: 30, value: mem.get('ph_guest_name') || '', 'aria-label': t('menu.your_name'), placeholder: t('menu.your_name') });
+    const text = h('input', { maxlength: 80, 'aria-label': t('menu.song'), placeholder: t('menu.song') });
+    const msg = h('p', { class: 'msg', role: 'status' });
+    return h('form', { class: 'card djcard', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) { msg.className = 'msg error'; msg.textContent = t('menu.need_name'); name.focus(); return; }
+      if (!text.value.trim()) { text.focus(); return; }
+      try { await api('/api/requests', { method: 'POST', body: { name: name.value, text: text.value }, redirectOn401: false }); text.value = ''; msg.className = 'msg ok'; msg.textContent = t('menu.song_sent'); } catch (ex) { msg.className = 'msg error'; msg.textContent = ex.code === 'too_many_attempts' ? t('menu.slow_down') : t('menu.send_failed'); }
+    } }, h('h2', {}, `🎧 ${t('menu.dj_title')}`), h('p', { class: 'muted' }, t('menu.dj_hint')), name, text, h('button', { class: 'primary' }, t('menu.song_send')), msg);
+  }
+
   // ---------------------------------------------------------------- the menu itself
   const cats = [...new Set(data.drinks.map((d) => d.category))];
   const happy = PH.happyIds(data.agenda);
@@ -125,6 +138,7 @@
         d.available ? '' : h('p', { class: 'u na' }, t('menu.unavailable'))),
       ordering && d.available ? stepper(d) : ''))]).flat(2),
     data.drinks.length ? '' : h('p', {}, t('menu.empty')),
+    ...(data.requests ? [requestCard()] : []),
     h('p', { class: 'foot' }, t('menu.foot')),
     cartBar);
   updateCart();

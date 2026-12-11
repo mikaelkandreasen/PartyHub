@@ -4,6 +4,10 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.10.0
+
+- **Guest DJ:** when switched on (Admin > Musik), guests can request a song from the menu (name + song, 5 per 10 minutes per device). Bartenders see the requests in a new "Song requests" dialog and approve, reject or mark them played. Approved requests show on the display (widget "Song requests", can be turned off). PartyHub does not play the songs by itself; the bartender queues them in Sonos or Karaoke Eternal. Migration 8; restore includes the requests.
+
 ## 0.9.0
 
 - **Shopping list (Admin > Lager):** what is out or below its warning level, and what a chosen event (or all events) used, with a copy button.

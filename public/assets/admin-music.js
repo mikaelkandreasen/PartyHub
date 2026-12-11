@@ -38,10 +38,15 @@ ADMIN.register('music', 'tab.music', async (box) => {
     try { await api('/api/scenes', { method: 'PUT', body: { scenes } }); smsg.className = 'msg ok'; smsg.textContent = t('music.scenes_saved'); } catch (ex) { smsg.className = 'msg error'; smsg.textContent = ex.code === 'invalid_scene' ? t('error.invalid_scene') : errorText(ex); }
   }
 
+  const djOn = h('input', { type: 'checkbox', onchange: async () => { try { await api('/api/requests/config', { method: 'PUT', body: { enabled: djOn.checked } }); } catch (ex) { djOn.checked = !djOn.checked; } } });
+  const djBox = h('label', { class: 'check' }, djOn, h('span', {}, t('requests.admin_on')));
+  api('/api/requests').then((r) => { djOn.checked = r.enabled; }).catch(() => {});
   box.replaceChildren(h('h2', {}, t('music.admin_title')),
     h('div', { class: 'card' }, h('p', { class: 'muted' }, t('music.admin_intro')),
       h('label', {}, t('music.host')), host, h('label', {}, t('music.max_volume')), maxv,
       h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { type: 'button', onclick: test }, t('music.test')), h('button', { type: 'button', class: 'primary', onclick: saveHost }, t('common.save'))), msg),
+    h('h2', {}, t('requests.admin_title')),
+    h('div', { class: 'card' }, h('p', { class: 'muted' }, t('requests.admin_intro')), djBox),
     h('h2', {}, t('music.scenes')),
     h('div', { class: 'card' }, h('p', { class: 'muted' }, t('music.scenes_intro')), sbox,
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => sbox.append(sceneRow()) }, t('music.scene_add')), h('button', { type: 'button', class: 'primary', onclick: saveScenes }, t('common.save'))), smsg), favList);

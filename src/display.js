@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const { KaraokeClient, KaraokeError } = require('./ke');
 const { Sonos } = require('./sonos');
 
-const WIDGETS = ['top', 'ready', 'music', 'karaoke', 'photos', 'qr'];
+const WIDGETS = ['top', 'ready', 'music', 'karaoke', 'photos', 'qr', 'requests'];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function registerDisplay(ctx) {
@@ -91,6 +91,7 @@ function registerDisplay(ctx) {
       now: Date.now(), widgets: w,
       event: ev ? row('SELECT name, event_date AS date FROM events WHERE id = ?', ev) : null,
       agenda: ctx.agenda ? ctx.agenda() : { active: [], upcoming: [] },
+      requests: w.requests && ctx.approvedRequests ? ctx.approvedRequests() : [],
       top: w.top ? top10() : null, ready, music: m, photos: p,
       karaoke: w.karaoke ? ke.snapshot(12) : null,
       menuUrl: w.qr ? `${menuUrl(req)}/menu` : '',

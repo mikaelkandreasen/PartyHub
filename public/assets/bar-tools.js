@@ -133,6 +133,17 @@ window.BarTools = (() => {
     w.document.write(`<!doctype html><meta charset="utf-8"><title>#${o.id}</title><style>body{font:16px/1.35 system-ui,sans-serif;margin:8px;width:72mm}h1{font-size:22px;margin:0 0 4px}.q{font-size:20px;font-weight:700}.n{border:1px dashed #000;padding:4px;margin-top:8px}</style><h1>#${o.id} ${esc(o.name)}${o.table ? ` · ${esc(o.table)}` : ''}</h1>${o.items.map((i) => `<div class="q">${i.qty}× ${esc(i.name)}</div>`).join('')}${o.note ? `<div class="n">${esc(o.note)}</div>` : ''}<div>${new Date(o.createdAt).toLocaleTimeString()}</div>`);
     w.document.close(); w.focus(); setTimeout(() => { w.print(); w.close(); }, 250);
   }
+  async function openRequests() {
+    const box = h('div', {});
+    let timer = null;
+    const set = async (id, status) => { try { draw((await api(`/api/requests/${id}`, { method: 'PUT', body: { status } })).requests); } catch (ex) { fail(ex); } };
+    const draw = (list) => box.replaceChildren(...(list.length ? list.map((r) => h('div', { class: `ord st-${r.status === 'approved' ? 'preparing' : 'new'}` }, h('div', { class: 'top' }, h('strong', {}, r.text), h('span', { class: 'muted' }, r.name), h('span', { class: 'st' }, t(`requests.st_${r.status}`))),
+      h('div', { class: 'btns' }, r.status === 'new' ? h('button', { type: 'button', class: 'primary', onclick: () => set(r.id, 'approved') }, t('requests.approve')) : h('button', { type: 'button', class: 'primary', onclick: () => set(r.id, 'played') }, t('requests.played')), h('button', { type: 'button', onclick: () => set(r.id, 'rejected') }, t('requests.reject'))))) : [h('p', { class: 'muted' }, t('requests.none'))]));
+    const poll = async () => { try { draw((await api('/api/requests')).requests); } catch { /* keep */ } };
+    toolDialog('requests.title', [h('p', { class: 'muted' }, t('requests.hint')), box], () => clearInterval(timer));
+    await poll();
+    timer = setInterval(poll, 5000);
+  }
   async function openOrders(initial, onChange) {
     const box = h('div', {});
     let timer = null;
@@ -193,5 +204,5 @@ window.BarTools = (() => {
       : h('p', { class: 'muted' }, t('alerts.none'))]);
   }
 
-  return { openStock, openCounter, kegCards, openMusic, openOrders, openAlerts };
+  return { openStock, openCounter, kegCards, openMusic, openOrders, openRequests, openAlerts };
 })();

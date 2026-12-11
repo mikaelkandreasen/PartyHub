@@ -213,6 +213,19 @@ const MIGRATIONS = [
       ALTER TABLE orders ADD COLUMN claimed_by TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 8,
+    sql: `
+      CREATE TABLE song_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new',
+        by TEXT NOT NULL DEFAULT ''
+      );
+    `,
+  },
 ];
 
 function migrate(db, file) {

@@ -5,12 +5,13 @@ Ideas from the 0.6.0 review that are **not** built yet, in the order they are pl
 ## Done in 0.8
 - Stock per ingredient in cl with automatic deduction, auto "out" and low-stock alarms; order notes; claim an order.
 
-## 0.9 - Bar system, continued
-- Stock for kegs in the same list, "shopping list" for the next event, stock per event.
-- Print a ticket per order; per-bartender "my queue" filter.
+## Done in 0.9 and 0.10
+- Shopping list, print ticket, "only mine" filter, Guest DJ (request, approve, show on the display).
+
+## Next - Bar system, continued
+- Kegs in the same stock list; stock per event.
 
 ## 0.10 - Party experience
-- Guest DJ: guests propose songs/music, the bartender approves.
 - Several scheduled events with their own menu, prices and display profile.
 - Guest module: guest list, dietary notes.
 - Display profiles (bar TV, entrance TV) with different widgets.

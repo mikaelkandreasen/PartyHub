@@ -118,6 +118,7 @@
     const right = [];
     if (d.widgets.karaoke && d.karaoke) right.push(karaokeCard(d));
     if (d.widgets.music && d.music) right.push(musicCard(d));
+    if (d.widgets.requests && d.requests && d.requests.length) right.push(card('req', `🎧 ${t('display.requests')}`, h('ul', { class: 'q' }, d.requests.map((r) => h('li', {}, h('span', { class: 'who' }, r.name), h('span', { class: 'what' }, r.text))))));
     if (d.widgets.photos && d.photos && d.widgets.qr && d.menuUrl) right.push(qrCard(d));
     if (right.length) cols.push(h('div', { class: 'col' }, right));
     main.className = `cols${cols.length}`;

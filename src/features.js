@@ -230,10 +230,45 @@ function registerFeatures(ctx) {
       event: ev ? { name: ev.name, date: ev.date, note: ev.note } : null,
       agenda: schedule.agenda(),
       ordering: { enabled: ordersOn(), requireTable: tableMode(), tables: tableMode() ? tablesList() : [] },
+      requests: requestsOn(),
       drinks: drinks.map((d) => ({ id: d.id, name: d.name, emoji: d.emoji, category: d.category, image: d.image, ingredients: d.ingredients, alcohol: d.alcohol, available: !stockKeys(d.ingredients).some((k) => out.has(k)) })),
     });
   });
 
+
+  // ------------------------------------------------------------ Guest DJ: guests suggest a song, a bartender approves it
+  const requestsOn = () => setting('requests_enabled') === '1';
+  const requestLimiter = U.limiter(5, 10 * 60 * 1000);
+  const REQ_STATUS = ['new', 'approved', 'rejected', 'played'];
+  const requestOut = (r) => ({ id: r.id, ts: r.ts, name: r.name, text: r.text, status: r.status, by: r.by });
+  const recentRequests = () => rows(`SELECT * FROM song_requests WHERE status IN ('new','approved') AND ts > ? ORDER BY id`, Date.now() - 6 * 3600 * 1000).map(requestOut);
+  route('POST', '/api/requests', PUBLIC, async ({ req, res, ip }) => {
+    if (!requestsOn()) throw U.httpError(403, 'requests_off');
+    if (requestLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    const b = await U.readJson(req);
+    const name = str(b.name, 30); const text = str(b.text, 80);
+    if (!name || !text) throw U.httpError(400, 'invalid_name');
+    if (row(`SELECT COUNT(*) AS n FROM song_requests WHERE status = 'new'`).n >= 50) throw U.httpError(503, 'too_many_orders');
+    run('INSERT INTO song_requests (ts, name, text) VALUES (?,?,?)', Date.now(), name, text);
+    requestLimiter.record(ip);
+    U.sendJson(res, 201, { ok: true });
+  });
+  route('GET', '/api/requests', BAR, ({ res }) => U.sendJson(res, 200, { enabled: requestsOn(), requests: recentRequests() }));
+  route('PUT', '/api/requests/config', ADMIN, async ({ req, res, ip, admin }) => {
+    const b = await U.readJson(req);
+    setSetting('requests_enabled', b.enabled ? '1' : '0');
+    audit(db, actor(admin), ip, 'requests_config', { enabled: !!b.enabled });
+    U.sendJson(res, 200, { enabled: requestsOn() });
+  });
+  route('PUT', '/api/requests/:id', BAR, async ({ req, res, params, admin }) => {
+    const b = await U.readJson(req);
+    const status = String(b.status || '');
+    if (!REQ_STATUS.includes(status)) throw U.httpError(400, 'invalid_status');
+    const r = row('SELECT id FROM song_requests WHERE id = ?', Number(params.id));
+    if (!r) throw U.httpError(404, 'not_found');
+    run('UPDATE song_requests SET status = ?, by = ? WHERE id = ?', status, who(req), r.id);
+    U.sendJson(res, 200, { enabled: requestsOn(), requests: recentRequests() });
+  });
 
   // ------------------------------------------------------------ tables and guest orders
   const ordersOn = () => setting('orders_enabled') === '1';
@@ -697,6 +732,7 @@ function registerFeatures(ctx) {
       lockMinutes: pinSet() ? Number(setting('lock_minutes') ?? 5) : 0,
       musicConfigured: !!setting('sonos_host'),
       ordering: ordersOn(),
+      requestsOn: requestsOn(),
       agenda: schedule.agenda(),
       onlineSearch: !!cfg.cocktailApi,
       bartender: who(req),
@@ -881,7 +917,7 @@ function registerFeatures(ctx) {
   // Restore: copy the data tables from a chosen database copy into the live database in one transaction.
   // The sign-in secrets (password two-factor), the audit log and the login history stay as they are now, so a restore cannot lock you out.
   // A copy from an older version works (columns that did not exist yet get their defaults); a copy from a newer version is refused.
-  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders', 'schedule', 'stock_levels'];
+  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders', 'schedule', 'stock_levels', 'song_requests'];
   const q = (id) => `"${String(id).replace(/"/g, '""')}"`;
   route('POST', '/api/backups/:name/restore', ADMIN, async ({ req, res, params, ip }) => {
     if (!BACKUP_RE.test(params.name) && !SAFETY_RE.test(params.name)) throw U.httpError(404, 'not_found');
@@ -943,6 +979,7 @@ function registerFeatures(ctx) {
   const display = registerDisplay({
     route, ADMIN, PUBLIC, db, row, rows, run, setting, setSetting, audit, U, cfg, str, sonosOf, activeEventId, barIdOf,
     menuUrl: baseUrl, agenda: () => schedule.agenda(),
+    approvedRequests: () => rows(`SELECT name, text FROM song_requests WHERE status = 'approved' AND ts > ? ORDER BY id LIMIT 8`, Date.now() - 6 * 3600 * 1000),
   });
 
   return { stop() { clearInterval(backupTimer); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };

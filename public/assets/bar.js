@@ -37,11 +37,12 @@
   const musicBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openMusic(data) }, '🎵 ' + t('bar.music'));
   const ordersBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openOrders(orders, setOrders) });
   const alertsBtn = h('button', { type: 'button', class: 'alert', hidden: true, onclick: () => BarTools.openAlerts(alerts) });
+  const requestsBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openRequests() }, '🎧 ' + t('requests.title'));
   const whoChip = h('span', { class: 'who', hidden: true });
   const stockBtn = h('button', { type: 'button', onclick: () => BarTools.openStock(() => load(true)) }, '📦 ' + t('bar.stock'));
   topbar.append(
     h('span', { class: 'brand' }, h('img', { class: 'brandlogo', src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM' }), h('span', { class: 'product' }, t('app.name'))),
-    linksBox, alertsBtn, ordersBtn, musicBtn, stockBtn, counterBtn, whoChip, fsBtn,
+    linksBox, alertsBtn, ordersBtn, requestsBtn, musicBtn, stockBtn, counterBtn, whoChip, fsBtn,
     h('a', { id: 'adm', class: 'btn', href: '/login?next=/admin&back=/bar' }, t('bar.admin')));
   const offlineBar = h('div', { class: 'offline', hidden: true, role: 'status' }, t('bar.offline'));
   topbar.after(offlineBar);
@@ -216,7 +217,7 @@
       const fresh = await api('/api/bar', { redirectOn401: false });
       if (!data) cat = fresh.event && fresh.event.drinkIds.length ? '__event' : '';
       data = fresh;
-      BarTools.me = fresh.bartender || ''; whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
+      BarTools.me = fresh.bartender || ''; requestsBtn.hidden = !fresh.requestsOn; whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
       offline = false; offlineBar.hidden = true;
       renderAll();
     } catch (ex) {
