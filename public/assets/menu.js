@@ -102,6 +102,7 @@
       h('div', { class: 'lbl' }, t('menu.your_order', { n: o.id })),
       h('div', { class: 'big' }, t(label[o.status])),
       h('div', {}, o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')),
+      o.status === 'cancelled' && o.rejectReason ? h('div', { class: 'muted2' }, o.rejectReason) : '',
       o.status === 'new' || o.status === 'preparing' ? h('div', { class: 'muted2' }, o.ahead ? t('menu.ahead', { n: o.ahead }) : t('menu.next_up')) : '',
       h('div', { class: 'row2' },
         o.status === 'new' ? h('button', { type: 'button', onclick: async () => { try { await api(`/api/orders/${token}/cancel`, { method: 'POST', body: {}, redirectOn401: false }); } catch { /* shown on next refresh */ } track(false); } }, t('menu.cancel_order')) : '',

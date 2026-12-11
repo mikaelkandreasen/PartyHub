@@ -130,18 +130,32 @@ window.BarTools = (() => {
     let timer = null;
     let list = initial;
     const set = async (o, status) => {
-      try { const r = await api(`/api/orders/${o.id}`, { method: 'PUT', body: { status } }); list = r.orders; onChange(list, r.counters); render(); } catch (ex) { fail(ex); await refresh(); }
+      let reason = '';
+      if (status === 'cancelled') { reason = window.prompt(t('orders.reject_reason'), ''); if (reason === null) return; }
+      try { const r = await api(`/api/orders/${o.id}`, { method: 'PUT', body: { status, version: o.version, reason } }); list = r.orders; onChange(list, r.counters); render(); } catch (ex) { fail(ex); await refresh(); }
     };
     const btn = (label, o, status, primary) => h('button', { type: 'button', class: primary ? 'primary' : '', onclick: () => set(o, status) }, label);
-    function render() {
-      box.replaceChildren(...(list.length ? list.map((o) => h('div', { class: `ord st-${o.status}` },
+    // orders for the same table are shown together, with the drinks added up
+    const sumItems = (os) => { const m = new Map(); for (const o of os) for (const i of o.items) m.set(i.name, (m.get(i.name) || 0) + i.qty); return [...m].map(([n, q]) => `${q}× ${n}`).join(', '); };
+    function grouped() {
+      const byTable = new Map();
+      for (const o of list) if (o.table) byTable.set(o.table, [...(byTable.get(o.table) || []), o]);
+      const done = new Set(); const out = [];
+      for (const o of list) {
+        if (done.has(o.id)) continue;
+        const g = o.table ? byTable.get(o.table) : null;
+        if (g && g.length > 1) { g.forEach((x) => done.add(x.id)); out.push(h('div', { class: 'tablegroup' }, h('div', { class: 'tghead' }, `${t('orders.table_group', { table: o.table, n: g.length })}: `, h('strong', {}, sumItems(g))), ...g.map(card))); } else out.push(card(o));
+      }
+      return out;
+    }
+    const card = (o) => h('div', { class: `ord st-${o.status}` },
         h('div', { class: 'top' }, h('strong', {}, `#${o.id} ${o.name}`), o.table ? h('span', { class: 'badge' }, o.table) : '', h('span', { class: 'muted' }, ago(o.createdAt)), h('span', { class: 'st' }, t(`orders.st_${o.status}`))),
         h('div', { class: 'lines' }, o.items.map((i) => h('div', {}, `${i.qty}× ${i.name}`))),
         h('div', { class: 'btns' },
           o.status === 'new' ? [btn(t('orders.start'), o, 'preparing'), btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
           o.status === 'preparing' ? [btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
-          o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : ''))) : [h('p', { class: 'muted' }, t('orders.none'))]));
-    }
+          o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : ''));
+    function render() { box.replaceChildren(...(list.length ? grouped() : [h('p', { class: 'muted' }, t('orders.none'))])); }
     async function refresh() { try { list = (await api('/api/orders')).orders; onChange(list); render(); } catch { /* the badge keeps the last value */ } }
     render();
     toolDialog('orders.title', [h('p', { class: 'muted' }, t('orders.hint')), box], () => clearInterval(timer));

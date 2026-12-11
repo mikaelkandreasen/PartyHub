@@ -18,6 +18,7 @@ const TEXT = {
     keg: ({ name, left }) => (left === 0 ? `${name} er tom` : `${name} er snart tom (${left} glas)`),
     orders: ({ n, minutes }) => `${n} bestilling(er) har ventet over ${minutes} min`,
     resolved: 'Er OK igen',
+    events: { new_order: ({ name, n }) => `Ny bestilling fra ${name} (${n} drinks)`, order_ready: ({ name }) => `Bestilling til ${name} er klar`, bartender_login: ({ name }) => `${name} er logget ind på baren`, started: () => 'PartyHub er startet', backup_push_failed: () => 'Backup kunne ikke sendes til ekstern placering' },
     test: 'Test fra PartyHub: alarmer virker.',
     title: 'PartyHub',
   },
@@ -30,10 +31,12 @@ const TEXT = {
     keg: ({ name, left }) => (left === 0 ? `${name} is empty` : `${name} is nearly empty (${left} glasses)`),
     orders: ({ n, minutes }) => `${n} order(s) have waited over ${minutes} min`,
     resolved: 'OK again',
+    events: { new_order: ({ name, n }) => `New order from ${name} (${n} drinks)`, order_ready: ({ name }) => `Order for ${name} is ready`, bartender_login: ({ name }) => `${name} signed in at the bar`, started: () => 'PartyHub has started', backup_push_failed: () => 'Backup could not be sent to the off-site location' },
     test: 'Test from PartyHub: alarms work.',
     title: 'PartyHub',
   },
 };
+const EVENT_KEYS = ['new_order', 'order_ready', 'bartender_login', 'started', 'backup_push_failed'];
 const DEBOUNCE = { link: 2, sonos: 2, internet: 3 };   // checks in a row before the alarm opens (a blip is not an alarm)
 const typeOf = (key) => key.split(':')[0];
 const tcp = (host, port, ms = 2000) => new Promise((resolve) => {
@@ -131,11 +134,24 @@ function registerMonitor(ctx) {
   if (first) first.unref();
 
   route('GET', '/api/alerts', BAR, ({ res }) => U.sendJson(res, 200, { alerts: active(), checkedAt: lastRun }));
+  const eventsOn = () => { try { return JSON.parse(setting('monitor_events') || '[]').filter((k) => EVENT_KEYS.includes(k)); } catch { return []; } };
+  // Information messages (not alarms): only sent for the events ticked in Admin > Monitor, with low priority.
+  async function notifyEvent(key, params) {
+    if (!eventsOn().includes(key)) return false;
+    const url = setting('monitor_webhook');
+    if (!url || (setting('monitor_notify') || 'warning') === 'off') return false;
+    try {
+      const r = await fetch(url, { method: 'POST', body: TEXT[lang].events[key](params || {}), headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: TEXT[lang].title, Priority: 'low', Tags: 'information_source' }, signal: AbortSignal.timeout(5000) });
+      return r.ok;
+    } catch { return false; }
+  }
   const settingsOut = () => ({
     webhookUrl: setting('monitor_webhook') || '',
     notify: setting('monitor_notify') || 'warning',
     internetUrl: internetUrl(),
     skip: skipped(),
+    events: eventsOn(),
+    eventKeys: EVENT_KEYS,
     diskWarnMb: cfg.diskWarnMb ?? 500,
   });
   route('GET', '/api/monitor', ADMIN, ({ res }) => U.sendJson(res, 200, {
@@ -152,6 +168,8 @@ function registerMonitor(ctx) {
     const notifyLevel = b.notify !== undefined ? String(b.notify) : cur.notify;
     if (!['off', 'critical', 'warning'].includes(notifyLevel)) throw U.httpError(400, 'invalid_notify');
     const skip = Array.isArray(b.skip) ? b.skip.map((x) => str(x, 40)).filter(Boolean).slice(0, 30) : cur.skip;
+    const events = Array.isArray(b.events) ? [...new Set(b.events.filter((k) => EVENT_KEYS.includes(k)))] : cur.events;
+    setSetting('monitor_events', JSON.stringify(events));
     setSetting('monitor_webhook', webhook); setSetting('monitor_notify', notifyLevel); setSetting('monitor_internet_url', internet); setSetting('monitor_skip', JSON.stringify(skip));
     audit(db, 'admin', ip, 'monitor_settings_updated');
     U.sendJson(res, 200, { settings: settingsOut() });
@@ -164,7 +182,7 @@ function registerMonitor(ctx) {
     U.sendJson(res, 200, { ok: true });
   });
 
-  return { check, active, stop() { if (timer) clearInterval(timer); if (first) clearTimeout(first); } };
+  return { check, active, notifyEvent, stop() { if (timer) clearInterval(timer); if (first) clearTimeout(first); } };
 }
 
 module.exports = { registerMonitor };

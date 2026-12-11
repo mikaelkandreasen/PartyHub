@@ -92,6 +92,12 @@ ADMIN.register('events', 'tab.events', async (box) => {
       h('p', {}, h('strong', {}, t('events.stats_total', { n: s.total })), s.total ? ` · ${t('events.stats_units', { n: PH.fmtNum(s.units) })}` : ''),
       s.byDrink.length ? h('table', {}, h('tbody', {}, s.byDrink.map((d) => h('tr', {}, h('td', {}, d.name), h('td', {}, String(d.count)), h('td', { class: 'muted' }, d.units ? `${PH.fmtNum(d.units)} ${t('drinks.units')}` : ''))))) : h('p', { class: 'muted' }, t('counter.empty')),
       s.byBartender && s.byBartender.length > 1 ? [h('h3', {}, t('events.stats_bartenders')), h('table', {}, h('tbody', {}, s.byBartender.map((b) => h('tr', {}, h('td', {}, b.name), h('td', {}, String(b.count))))))] : '',
+      s.byHour && s.byHour.length ? [h('h3', {}, t('events.stats_hours')), h('div', { class: 'hourbars', role: 'img', 'aria-label': t('events.stats_hours') }, (() => { const max = Math.max(...s.byHour.map((x) => x.count)); return s.byHour.map((x) => h('div', { class: 'hbar', title: `${String(x.hour).padStart(2, '0')}:00 – ${x.count}` }, h('i', { style: `height:${Math.max(4, Math.round((x.count / max) * 100))}%` }), h('span', {}, String(x.hour).padStart(2, '0')))); })())] : '',
+      s.perHour && s.perHour.length ? [h('h3', {}, t('events.stats_perhour')), h('table', {}, h('tbody', {}, s.perHour.map((b) => h('tr', {}, h('td', {}, b.name), h('td', {}, t('events.stats_perhour_row', { perHour: PH.fmtNum(b.perHour), n: b.count, hours: PH.fmtNum(b.hours) }))))))] : '',
+      s.byCategory && s.byCategory.length > 1 ? [h('h3', {}, t('events.stats_categories')), h('table', {}, h('tbody', {}, s.byCategory.map((c) => h('tr', {}, h('td', {}, c.name), h('td', {}, String(c.count))))))] : '',
+      s.avgWaitMin !== null && s.avgWaitMin !== undefined ? h('p', {}, t('events.stats_wait', { n: PH.fmtNum(s.avgWaitMin) })) : '',
+      s.corrections ? h('p', { class: 'muted' }, t('events.stats_corrections', { n: s.corrections })) : '',
+      h('p', {}, h('a', { class: 'btn', href: `/api/stats/export.csv?event=${encodeURIComponent(ev)}`, download: '' }, t('events.stats_csv'))),
       h('p', { class: 'muted' }, t('events.stats_hint')));
   }
 

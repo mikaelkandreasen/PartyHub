@@ -459,3 +459,11 @@ body.display .dagenda[hidden] { display: none; }
 .bar .webdrink ul { margin: .4rem 0; padding-left: 1.2rem; }
 .bar .webdrink p { margin: .4rem 0 0; line-height: 1.45; }
 .bar .websearch .small { font-size: .8rem; }
+
+/* ---- security, stats, small additions (0.7) */
+.weak { color: #b36b00; font-size: .85em; font-weight: 600; }
+.hourbars { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin: .5rem 0 1rem; overflow-x: auto; }
+.hourbars .hbar { flex: 1 0 22px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 11px; color: var(--muted, #5b6b82); }
+.hourbars .hbar i { display: block; width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; }
+.tablegroup { border: 1px solid var(--gold); border-radius: var(--radius); padding: .5rem; margin-bottom: .75rem; }
+.tablegroup .tghead { padding: .25rem .25rem .5rem; }

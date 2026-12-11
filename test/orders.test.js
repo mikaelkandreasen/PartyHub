@@ -10,8 +10,8 @@ const order = (body, ip) => s.call('POST', '/api/orders', body, undefined, ip ? 
 before(async () => {
   s = await start();
   admin = (await s.call('POST', '/api/login', { password: 'pw' })).cookies.find((c) => c.startsWith('ph_admin='));
-  await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '4821' }, admin);
-  bar = (await s.call('POST', '/api/bar/login', { pin: '4821' })).cookies.find((c) => c.startsWith('ph_bar='));
+  await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '482100' }, admin);
+  bar = (await s.call('POST', '/api/bar/login', { pin: '482100' })).cookies.find((c) => c.startsWith('ph_bar='));
 });
 after(() => s.stop());
 

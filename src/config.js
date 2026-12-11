@@ -20,7 +20,13 @@ function loadConfig(env = process.env) {
     cfAccessAud: env.CF_ACCESS_AUD || '',
     // Everything that is logged (audit log, logins, pours, orders) is deleted after this many days.
     retentionDays: Math.min(3650, Math.max(1, parseInt(env.RETENTION_DAYS, 10) || 150)),
+    // an admin session that has been idle this long ends (default 4 hours)
+    adminIdleMs: Math.min(7 * 24 * 60, Math.max(5, parseInt(env.ADMIN_IDLE_MIN, 10) || 240)) * 60000,
     backupKeep: Math.min(60, Math.max(1, parseInt(env.BACKUP_KEEP, 10) || 7)),
+    // optional off-site copy of every daily backup: the file is PUT to <BACKUP_PUSH_URL>/<file name> (WebDAV, Nextcloud, ...)
+    backupPushUrl: (env.BACKUP_PUSH_URL || '').replace(/\/+$/, ''),
+    backupPushUser: env.BACKUP_PUSH_USER || '',
+    backupPushPass: env.BACKUP_PUSH_PASS || '',
     publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
     // look up the city of admin login IPs at ipwho.is (only used when Cloudflare gives no city); GEOIP_LOOKUP=0 turns it off
     geoLookup: env.GEOIP_LOOKUP !== '0',

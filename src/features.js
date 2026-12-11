@@ -19,13 +19,14 @@ const IMAGE_TYPES = { 'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2
 const sniffOk = (mime, buf) => !!IMAGE_TYPES[mime] && buf.length > 12 && IMAGE_TYPES[mime](buf);
 
 function registerFeatures(ctx) {
-  const { route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str, parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf } = ctx;
+  const { route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str, parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf, pinGate } = ctx;
+  let eventHook = () => {};
+  const notifyEvent = (key, params) => { try { Promise.resolve(eventHook(key, params)).catch(() => {}); } catch { /* notifications never break a request */ } };
   const actor = (admin) => (admin ? 'admin' : 'bar');
   const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
   const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
   // ------------------------------------------------------------ bartenders (each with an own PIN)
-  const pinLimiter = U.limiter(5, 10 * 60 * 1000);
   const MAX_BARTENDERS = 20;
   const hashPin = (pin) => { const salt = crypto.randomBytes(16); return `${salt.toString('hex')}:${crypto.scryptSync(pin, salt, 32).toString('hex')}`; };
   const pinMatches = (pin, stored) => {
@@ -35,7 +36,9 @@ function registerFeatures(ctx) {
   };
   const bartenderByPin = (pin) => rows('SELECT * FROM bartenders WHERE active = 1 ORDER BY id').find((b) => pinMatches(pin, b.pin_hash)) || null;
   const pinSet = () => !!row('SELECT 1 AS x FROM bartenders WHERE active = 1');
-  const bartenderOut = (b) => ({ id: b.id, name: b.name, active: !!b.active });
+  const PIN_MIN = 6;
+  // pin_len is learned at creation, at a PIN change and at every successful sign-in; 0 = not known yet, counted as weak
+  const bartenderOut = (b) => ({ id: b.id, name: b.name, active: !!b.active, weakPin: b.pin_len < PIN_MIN });
   // the PIN that existed before 0.5 becomes the bartender "Bartender"
   if (setting('bar_pin') && !row('SELECT 1 AS x FROM bartenders')) {
     run('INSERT INTO bartenders (name, pin_hash, active, created_at) VALUES (?,?,1,?)', 'Bartender', setting('bar_pin'), Date.now());
@@ -45,29 +48,32 @@ function registerFeatures(ctx) {
   const who = (req) => { const id = barIdOf(req); const b = id ? row('SELECT name FROM bartenders WHERE id = ?', id) : null; return b ? b.name : 'Admin'; };
 
   route('POST', '/api/bar/login', PUBLIC, async ({ req, res, ip }) => {
-    if (pinLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    pinGate.check(ip);
     const body = await U.readJson(req);
     if (!pinSet()) throw U.httpError(403, 'no_pin');
     const b = bartenderByPin(body.pin);
-    if (!b) { pinLimiter.record(ip); audit(db, 'anonymous', ip, 'bar_login_failed'); throw U.httpError(401, 'wrong_pin'); }
-    pinLimiter.reset(ip);
+    if (!b) { pinGate.record(ip); audit(db, 'anonymous', ip, 'bar_login_failed'); throw U.httpError(401, 'wrong_pin'); }
+    pinGate.reset(ip);
+    run('UPDATE bartenders SET pin_len = ? WHERE id = ?', String(body.pin).length, b.id);
     audit(db, 'bar', ip, 'bar_login', { bartender: b.name });
+    notifyEvent('bartender_login', { name: b.name });
     res.setHeader('Set-Cookie', auth.barCookieHeader(auth.issueBar(b.id), isHttps(req)));
     U.sendJson(res, 200, { ok: true, name: b.name });
   });
   // Unlocking with another bartender's PIN switches to that bartender, so drinks are counted on the right name.
   route('POST', '/api/bar/unlock', BAR, async ({ req, res, ip }) => {
-    if (pinLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    pinGate.check(ip);
     const body = await U.readJson(req);
     if (!pinSet()) { U.sendJson(res, 200, { ok: true }); return; }
     const b = bartenderByPin(body.pin);
-    if (!b) { pinLimiter.record(ip); audit(db, 'bar', ip, 'bar_unlock_failed'); throw U.httpError(401, 'wrong_pin'); }
-    pinLimiter.reset(ip);
+    if (!b) { pinGate.record(ip); audit(db, 'bar', ip, 'bar_unlock_failed'); throw U.httpError(401, 'wrong_pin'); }
+    pinGate.reset(ip);
+    run('UPDATE bartenders SET pin_len = ? WHERE id = ?', String(body.pin).length, b.id);
     res.setHeader('Set-Cookie', auth.barCookieHeader(auth.issueBar(b.id), isHttps(req)));
     U.sendJson(res, 200, { ok: true, name: b.name });
   });
 
-  const parsePin = (v) => { const pin = String(v ?? '').trim(); if (!/^\d{4,12}$/.test(pin)) throw U.httpError(400, 'invalid_pin'); return pin; };
+  const parsePin = (v) => { const pin = String(v ?? '').trim(); if (!/^\d{6,12}$/.test(pin)) throw U.httpError(400, 'invalid_pin'); return pin; };
   const pinFree = (pin, exceptId) => { if (rows('SELECT * FROM bartenders').some((b) => b.id !== exceptId && pinMatches(pin, b.pin_hash))) throw U.httpError(409, 'pin_in_use'); };
   route('GET', '/api/bartenders', ADMIN, ({ res }) => U.sendJson(res, 200, { bartenders: rows('SELECT * FROM bartenders ORDER BY name COLLATE NOCASE').map(bartenderOut) }));
   route('POST', '/api/bartenders', ADMIN, async ({ req, res, ip }) => {
@@ -78,7 +84,7 @@ function registerFeatures(ctx) {
     if (row('SELECT 1 AS x FROM bartenders WHERE name = ?', name)) throw U.httpError(409, 'name_in_use');
     const pin = parsePin(b.pin);
     pinFree(pin, 0);
-    const id = run('INSERT INTO bartenders (name, pin_hash, active, created_at) VALUES (?,?,1,?)', name, hashPin(pin), Date.now()).lastInsertRowid;
+    const id = run('INSERT INTO bartenders (name, pin_hash, active, created_at, pin_len) VALUES (?,?,1,?,?)', name, hashPin(pin), Date.now(), pin.length).lastInsertRowid;
     audit(db, 'admin', ip, 'bartender_created', { name });
     U.sendJson(res, 201, bartenderOut(row('SELECT * FROM bartenders WHERE id = ?', id)));
   });
@@ -89,10 +95,10 @@ function registerFeatures(ctx) {
     const name = b.name !== undefined ? str(b.name, 30) : cur.name;
     if (!name) throw U.httpError(400, 'invalid_name');
     if (row('SELECT 1 AS x FROM bartenders WHERE name = ? AND id != ?', name, cur.id)) throw U.httpError(409, 'name_in_use');
-    let hash = cur.pin_hash;
-    if (b.pin !== undefined && String(b.pin) !== '') { const pin = parsePin(b.pin); pinFree(pin, cur.id); hash = hashPin(pin); }
+    let hash = cur.pin_hash; let pinLen = cur.pin_len;
+    if (b.pin !== undefined && String(b.pin) !== '') { const pin = parsePin(b.pin); pinFree(pin, cur.id); hash = hashPin(pin); pinLen = pin.length; }
     const active = b.active !== undefined ? (b.active ? 1 : 0) : cur.active;
-    run('UPDATE bartenders SET name = ?, pin_hash = ?, active = ? WHERE id = ?', name, hash, active, cur.id);
+    run('UPDATE bartenders SET name = ?, pin_hash = ?, active = ?, pin_len = ? WHERE id = ?', name, hash, active, pinLen, cur.id);
     audit(db, 'admin', ip, 'bartender_updated', { name, active: !!active, pinChanged: hash !== cur.pin_hash });
     U.sendJson(res, 200, bartenderOut(row('SELECT * FROM bartenders WHERE id = ?', cur.id)));
   });
@@ -246,7 +252,8 @@ function registerFeatures(ctx) {
   const orderLimiter = U.limiter(10, 10 * 60 * 1000);
   const orderReadLimiter = U.limiter(300, 60 * 1000);
   const OPEN = ['new', 'preparing', 'ready'];
-  const orderOut = (o) => ({ id: o.id, name: o.name, table: o.tbl, status: o.status, items: JSON.parse(o.items), createdAt: o.created_at });
+  const orderOut = (o) => ({ id: o.id, name: o.name, table: o.tbl, status: o.status, items: JSON.parse(o.items), createdAt: o.created_at, version: o.version, rejectReason: o.reject_reason || '' });
+  const orderEvent = (id, by, from, to, note = '') => run('INSERT INTO order_events (order_id, ts, who, from_status, to_status, note) VALUES (?,?,?,?,?,?)', id, Date.now(), by, from, to, note);
   const openCount = () => row(`SELECT COUNT(*) AS n FROM orders WHERE status IN ('new','preparing','ready')`).n;
 
   route('POST', '/api/orders', PUBLIC, async ({ req, res, ip }) => {
@@ -273,11 +280,17 @@ function registerFeatures(ctx) {
       total += qty;
     }
     if (!items.length || total > 15) throw U.httpError(400, 'invalid_order');
-    if (openCount() >= 100) throw U.httpError(503, 'too_many_orders');
     const token = crypto.randomBytes(16).toString('hex');
     const now = Date.now();
-    const id = run('INSERT INTO orders (token, name, tbl, status, items, event_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', token, name, tbl, 'new', JSON.stringify(items), evId, now, now).lastInsertRowid;
+    // the capacity check and the insert are one transaction
+    const id = tx(() => {
+      if (openCount() >= 100) throw U.httpError(503, 'too_many_orders');
+      const newId = run('INSERT INTO orders (token, name, tbl, status, items, event_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', token, name, tbl, 'new', JSON.stringify(items), evId, now, now).lastInsertRowid;
+      orderEvent(Number(newId), 'guest', '', 'new');
+      return newId;
+    });
     orderLimiter.record(ip);
+    notifyEvent('new_order', { name, n: total });
     U.sendJson(res, 201, { token, id: Number(id), status: 'new' });
   });
   route('GET', '/api/orders/:token', PUBLIC, ({ res, params, ip }) => {
@@ -285,6 +298,8 @@ function registerFeatures(ctx) {
     orderReadLimiter.record(ip);
     const o = row('SELECT * FROM orders WHERE token = ?', params.token);
     if (!o) throw U.httpError(404, 'not_found');
+    // a finished order's link stops working after 6 hours
+    if (['done', 'cancelled'].includes(o.status) && Date.now() - o.updated_at > 6 * 3600 * 1000) throw U.httpError(404, 'not_found');
     const ahead = ['new', 'preparing'].includes(o.status) ? row(`SELECT COUNT(*) AS n FROM orders WHERE id < ? AND status IN ('new','preparing')`, o.id).n : 0;
     U.sendJson(res, 200, { ...orderOut(o), ahead });
   });
@@ -294,7 +309,7 @@ function registerFeatures(ctx) {
     const o = row('SELECT * FROM orders WHERE token = ?', params.token);
     if (!o) throw U.httpError(404, 'not_found');
     if (o.status !== 'new') throw U.httpError(409, 'order_in_progress');
-    run("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?", Date.now(), o.id);
+    tx(() => { run("UPDATE orders SET status = 'cancelled', updated_at = ?, version = version + 1 WHERE id = ?", Date.now(), o.id); orderEvent(o.id, 'guest', o.status, 'cancelled', 'by guest'); });
     U.sendJson(res, 200, { status: 'cancelled' });
   });
   route('GET', '/api/orders', BAR, ({ res }) => {
@@ -305,11 +320,16 @@ function registerFeatures(ctx) {
   route('PUT', '/api/orders/:id', BAR, async ({ req, res, params }) => {
     const o = row('SELECT * FROM orders WHERE id = ?', Number(params.id));
     if (!o) throw U.httpError(404, 'not_found');
-    const status = String((await U.readJson(req)).status || '');
+    const body = await U.readJson(req);
+    const status = String(body.status || '');
+    // another bartender may have changed the order since this screen loaded it: refuse the stale click
+    if (body.version !== undefined && Number(body.version) !== o.version) throw U.httpError(409, 'stale_order');
     if (!(NEXT[o.status] || []).includes(status)) throw U.httpError(409, 'invalid_status');
     const by = who(req);
+    const reason = status === 'cancelled' ? str(body.reason, 80) : '';
     tx(() => {
-      run('UPDATE orders SET status = ?, updated_at = ?, bartender = ? WHERE id = ?', status, Date.now(), status === 'cancelled' || status === 'preparing' ? o.bartender : by, o.id);
+      run('UPDATE orders SET status = ?, updated_at = ?, bartender = ?, version = version + 1, reject_reason = ? WHERE id = ?', status, Date.now(), status === 'cancelled' || status === 'preparing' ? o.bartender : by, reason, o.id);
+      orderEvent(o.id, by, o.status, status, reason);
       // a finished order counts as made drinks, once
       if (status === 'ready' && !o.poured) {
         for (const it of JSON.parse(o.items)) {
@@ -319,8 +339,11 @@ function registerFeatures(ctx) {
         run('UPDATE orders SET poured = 1 WHERE id = ?', o.id);
       }
     });
+    if (status === 'ready') notifyEvent('order_ready', { name: o.name });
     U.sendJson(res, 200, { orders: rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut), counters: counters() });
   });
+  // the history of one order: who changed it, when, from what to what
+  route('GET', '/api/orders/:id/history', ADMIN, ({ res, params }) => U.sendJson(res, 200, { events: rows('SELECT ts, who, from_status AS "from", to_status AS "to", note FROM order_events WHERE order_id = ? ORDER BY id', Number(params.id)) }));
 
   // ------------------------------------------------------------ stock ("what can I make?")
   const outKeys = () => new Set(rows('SELECT key FROM stock_out').map((r) => r.key));
@@ -355,16 +378,38 @@ function registerFeatures(ctx) {
     for (let i = 0; i < n; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender) VALUES (?,?,?,?,?)', Date.now(), d.id, d.name, activeEventId(), who(req));
     U.sendJson(res, 200, counters());
   });
-  route('POST', '/api/pours/undo', BAR, ({ res }) => {
-    const last = row('SELECT id FROM pours WHERE ts > ? ORDER BY id DESC LIMIT 1', Date.now() - 15 * 60 * 1000);
+  // A bartender can undo only their own latest drink; an admin can undo anybody's. Every correction is kept with the reason.
+  route('POST', '/api/pours/undo', BAR, async ({ req, res, ip, admin }) => {
+    const body = await U.readJson(req).catch(() => ({}));
+    const me = who(req);
+    const last = admin
+      ? row('SELECT * FROM pours WHERE ts > ? ORDER BY id DESC LIMIT 1', Date.now() - 15 * 60 * 1000)
+      : row('SELECT * FROM pours WHERE ts > ? AND bartender = ? ORDER BY id DESC LIMIT 1', Date.now() - 15 * 60 * 1000, me);
     if (!last) throw U.httpError(404, 'nothing_to_undo');
-    run('DELETE FROM pours WHERE id = ?', last.id);
+    tx(() => {
+      run('INSERT INTO pour_corrections (ts, who, drink_id, drink_name, pour_ts, pour_by, reason) VALUES (?,?,?,?,?,?,?)', Date.now(), me, last.drink_id, last.drink_name, last.ts, last.bartender || '', str(body && body.reason, 80));
+      run('DELETE FROM pours WHERE id = ?', last.id);
+    });
+    audit(db, actor(admin), ip, 'pour_undone', { drink: last.drink_name, by: last.bartender || '', correctedBy: me });
     U.sendJson(res, 200, counters());
   });
   route('POST', '/api/pours/reset', BAR, ({ res, ip, admin }) => {
     setSetting('counter_since', String(Date.now()));
     audit(db, actor(admin), ip, 'counter_reset');
     U.sendJson(res, 200, counters());
+  });
+  // CSV for Excel: one line per drink made (semicolon-separated, UTF-8 with BOM so Excel reads æøå)
+  route('GET', '/api/stats/export.csv', ADMIN, ({ res, query }) => {
+    const ev = query.get('event');
+    const where = ev && ev !== 'all' ? 'WHERE p.event_id = ?' : '';
+    const list = rows(`SELECT p.ts, p.drink_name, p.bartender, e.name AS event FROM pours p LEFT JOIN events e ON e.id = p.event_id ${where} ORDER BY p.ts`, ...(where ? [Number(ev)] : []));
+    const q = (v) => { const s = String(v ?? ''); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };   // no spreadsheet formulas from names
+    const cell = (v) => `"${q(v).replace(/"/g, '""')}"`;
+    const pad = (n) => String(n).padStart(2, '0');
+    const when = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    const csv = `\uFEFFTid;Drink;Bartender;Event\r\n${list.map((r) => [when(r.ts), r.drink_name, r.bartender || '', r.event || ''].map(cell).join(';')).join('\r\n')}\r\n`;
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="partyhub-drinks.csv"', 'Cache-Control': 'no-store' });
+    res.end(csv);
   });
   route('GET', '/api/stats', ADMIN, ({ res, query }) => {
     const ev = query.get('event');
@@ -379,7 +424,19 @@ function registerFeatures(ctx) {
       return { id: r.id, name: r.name, count: r.n, units: Math.round(u * 10) / 10 };
     });
     const byBartender = rows(`SELECT bartender AS name, COUNT(*) AS n FROM pours ${where} GROUP BY bartender ORDER BY n DESC`, ...args).map((r) => ({ name: r.name || '–', count: r.n }));
-    U.sendJson(res, 200, { total: list.reduce((s, r) => s + r.n, 0), units: Math.round(units * 10) / 10, byDrink, byBartender });
+    const catOf = new Map(listDrinks(false).map((d) => [d.id, d.category]));
+    const catCount = new Map();
+    for (const r of list) { const c = catOf.get(r.id) || '–'; catCount.set(c, (catCount.get(c) || 0) + r.n); }
+    const byCategory = [...catCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+    const hourly = rows(`SELECT CAST(strftime('%H', ts / 1000, 'unixepoch', 'localtime') AS INTEGER) AS h, COUNT(*) AS n FROM pours ${where} GROUP BY h ORDER BY h`, ...args);
+    const byHour = hourly.map((r) => ({ hour: r.h, count: r.n }));
+    // drinks per bartender per hour: the hours between a bartender's first and last drink (at least one hour)
+    const span = rows(`SELECT bartender AS name, COUNT(*) AS n, MIN(ts) AS a, MAX(ts) AS b FROM pours ${where} GROUP BY bartender`, ...args);
+    const perHour = span.map((r) => ({ name: r.name || '–', count: r.n, hours: Math.round(Math.max(1, (r.b - r.a) / 3600000) * 10) / 10, perHour: Math.round((r.n / Math.max(1, (r.b - r.a) / 3600000)) * 10) / 10 }));
+    const waits = rows(`SELECT o.created_at AS c, e.ts AS r FROM orders o JOIN order_events e ON e.order_id = o.id AND e.to_status = 'ready' ${where ? 'WHERE o.event_id = ?' : ''}`, ...args);
+    const avgWaitMin = waits.length ? Math.round((waits.reduce((s, w) => s + (w.r - w.c), 0) / waits.length / 60000) * 10) / 10 : null;
+    const corrections = row(`SELECT COUNT(*) AS n FROM pour_corrections`).n;
+    U.sendJson(res, 200, { total: list.reduce((s, r) => s + r.n, 0), units: Math.round(units * 10) / 10, byDrink, byBartender, byCategory, byHour, perHour, avgWaitMin, corrections });
   });
 
   // ------------------------------------------------------------ kegs (draught beer)
@@ -669,8 +726,31 @@ function registerFeatures(ctx) {
     fs.rmSync(file, { force: true });
     db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
     for (const old of dailyBackups().slice(cfg.backupKeep)) fs.rmSync(path.join(backupDir, old.name), { force: true });
+    pushBackup(name);
     return name;
   }
+  // Off-site copy: PUT the file to BACKUP_PUSH_URL (the result is kept in a setting and shown on the Backup tab).
+  let pushing = null;
+  async function pushBackup(name) {
+    if (!cfg.backupPushUrl) return { ok: false, skipped: true };
+    const record = (r) => setSetting('backup_push_last', JSON.stringify({ at: Date.now(), name, ...r }));
+    pushing = (async () => {
+      try {
+        const headers = { 'Content-Type': 'application/octet-stream' };
+        if (cfg.backupPushUser) headers.Authorization = `Basic ${Buffer.from(`${cfg.backupPushUser}:${cfg.backupPushPass}`).toString('base64')}`;
+        const r = await fetch(`${cfg.backupPushUrl}/${encodeURIComponent(name)}`, { method: 'PUT', headers, body: fs.readFileSync(path.join(backupDir, name)), signal: AbortSignal.timeout(60000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        record({ ok: true });
+        return { ok: true };
+      } catch (e) {
+        record({ ok: false, error: String(e.message).slice(0, 120) });
+        notifyEvent('backup_push_failed');
+        return { ok: false, error: e.message };
+      }
+    })();
+    return pushing;
+  }
+  const pushStatus = () => { let last = null; try { last = JSON.parse(setting('backup_push_last') || 'null'); } catch { /* none */ } return { configured: !!cfg.backupPushUrl, last }; };
   const dailyBackup = () => {
     try {
       const today = `partyhub-${new Date().toISOString().slice(0, 10)}.db`;
@@ -680,8 +760,17 @@ function registerFeatures(ctx) {
   dailyBackup();
   const backupTimer = setInterval(dailyBackup, 6 * 3600 * 1000);
   backupTimer.unref();
+  route('POST', '/api/backups/push', ADMIN, async ({ res, ip }) => {
+    if (!cfg.backupPushUrl) throw U.httpError(400, 'push_not_configured');
+    const latest = dailyBackups()[0];
+    if (!latest) throw U.httpError(404, 'not_found');
+    const r = await pushBackup(latest.name);
+    audit(db, 'admin', ip, 'backup_push', { ok: r.ok });
+    if (!r.ok) throw U.httpError(502, 'push_failed');
+    U.sendJson(res, 200, { push: pushStatus() });
+  });
   const lastBackupAt = () => { const d = dailyBackups()[0]; return d ? d.at : 0; };
-  route('GET', '/api/backups', ADMIN, ({ res }) => U.sendJson(res, 200, { backups: listBackups(), keep: cfg.backupKeep }));
+  route('GET', '/api/backups', ADMIN, ({ res }) => U.sendJson(res, 200, { backups: listBackups(), keep: cfg.backupKeep, push: pushStatus() }));
   route('POST', '/api/backups', ADMIN, ({ res, ip }) => {
     const name = backupNow();
     audit(db, 'admin', ip, 'backup_manual', { name });
@@ -756,6 +845,8 @@ function registerFeatures(ctx) {
     route, ADMIN, BAR, db, row, rows, run, setting, setSetting, audit, U, cfg, str, listLinks, lastBackupAt,
     kegState: () => rows('SELECT * FROM kegs WHERE active = 1').map(kegOut),
   });
+  eventHook = (k, p) => monitor.notifyEvent(k, p);
+  notifyEvent('started');
 
   const display = registerDisplay({
     route, ADMIN, PUBLIC, db, row, rows, run, setting, setSetting, audit, U, cfg, str, sonosOf, activeEventId, barIdOf,

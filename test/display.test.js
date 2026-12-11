@@ -22,8 +22,8 @@ before(async () => {
   await new Promise((r) => feed.listen(0, '127.0.0.1', r));
   s = await start({ sonosPort: sonos.address().port });
   admin = (await s.call('POST', '/api/login', { password: 'pw' })).cookies.find((c) => c.startsWith('ph_admin='));
-  await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '4821' }, admin);
-  bar = (await s.call('POST', '/api/bar/login', { pin: '4821' })).cookies.find((c) => c.startsWith('ph_bar='));
+  await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '482100' }, admin);
+  bar = (await s.call('POST', '/api/bar/login', { pin: '482100' })).cookies.find((c) => c.startsWith('ph_bar='));
   tok = (await s.call('GET', '/api/display/config', undefined, admin)).json;
 });
 after(async () => { await s.stop(); ke.seen.socks.forEach((x) => x.destroy()); ke.server.close(); sonos.close(); feed.close(); });

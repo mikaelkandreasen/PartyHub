@@ -25,6 +25,10 @@ function registerDisplay(ctx) {
     const a = Buffer.from(String(given || '')); const b = Buffer.from(token());
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
+  // how much of a guest's identity the TV shows next to a ready order: full name + table, first letter only, or only the number
+  const NAMES = ['full', 'initial', 'number'];
+  const namesMode = () => (NAMES.includes(setting('display_names')) ? setting('display_names') : 'full');
+  const shown = (name, tbl, id) => { const m = namesMode(); return m === 'number' ? { name: `#${id}`, table: '' } : m === 'initial' ? { name: `${[...String(name)][0] || ''}.`, table: tbl } : { name, table: tbl }; };
   const widgets = () => { let w = {}; try { w = JSON.parse(setting('display_widgets') || '{}'); } catch { /* defaults */ } return Object.fromEntries(WIDGETS.map((k) => [k, w[k] !== false])); };
 
   // ---- Karaoke Eternal
@@ -82,7 +86,7 @@ function registerDisplay(ctx) {
     const w = widgets();
     const ev = activeEventId();
     const [m, p] = await Promise.all([w.music ? music() : null, w.photos ? photos() : null]);
-    const ready = w.ready ? rows("SELECT id, name, tbl FROM orders WHERE status = 'ready' ORDER BY updated_at LIMIT 12").map((o) => ({ id: o.id, name: o.name, table: o.tbl })) : [];
+    const ready = w.ready ? rows("SELECT id, name, tbl FROM orders WHERE status = 'ready' ORDER BY updated_at LIMIT 12").map((o) => ({ id: o.id, ...shown(o.name, o.tbl, o.id) })) : [];
     U.sendJson(res, 200, {
       now: Date.now(), widgets: w,
       event: ev ? row('SELECT name, event_date AS date FROM events WHERE id = ?', ev) : null,
@@ -112,7 +116,7 @@ function registerDisplay(ctx) {
   // ---- admin
   const configOut = (req) => ({
     path: `/display?k=${token()}`, url: `${menuUrl(req)}/display?k=${token()}`,
-    widgets: widgets(),
+    widgets: widgets(), names: namesMode(),
     ke: { url: setting('ke_url') || '', user: setting('ke_user') || '', passSet: !!setting('ke_pass'), room: Number(setting('ke_room') || 0), status: ke.snapshot(1) },
     photobooth: { feed: setting('photobooth_feed') || '' },
   });
@@ -120,6 +124,7 @@ function registerDisplay(ctx) {
   route('PUT', '/api/display/config', ADMIN, async ({ req, res, ip }) => {
     const b = await U.readJson(req);
     const urlOk = (v) => !v || /^https?:\/\/[^\s]+$/i.test(v);
+    if (b.names !== undefined) { if (!NAMES.includes(b.names)) throw U.httpError(400, 'invalid_names'); setSetting('display_names', b.names); }
     if (b.widgets && typeof b.widgets === 'object') setSetting('display_widgets', JSON.stringify(Object.fromEntries(WIDGETS.map((k) => [k, b.widgets[k] !== false]))));
     if (b.ke) {
       const keUrl = str(b.ke.url, 200).replace(/\/+$/, '');

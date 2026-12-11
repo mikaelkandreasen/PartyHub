@@ -19,7 +19,7 @@ ADMIN.register('backup', 'tab.backup', async (box) => {
   } });
 
   async function loadBackups() {
-    const { backups, keep } = await api('/api/backups');
+    const { backups, keep, push } = await api('/api/backups');
     const daily = backups.filter((b) => !b.safety)[0];
     const restore = async (b) => {
       if (!confirm(t('backup.restore_confirm', { name: b.name }))) return;
@@ -29,7 +29,8 @@ ADMIN.register('backup', 'tab.backup', async (box) => {
         setTimeout(() => location.reload(), 2500);
       } catch (ex) { say('error', t(`error.${ex.code}`) !== `error.${ex.code}` ? t(`error.${ex.code}`) : errorText(ex)); }
     };
-    list.replaceChildren(h('p', { class: 'muted' }, t('backup.auto', { n: keep })), daily ? h('p', { class: 'muted' }, t('backup.last', { time: PH.fmtTime(daily.at) })) : '',
+    const pushLine = push && push.configured ? h('p', { class: push.last && !push.last.ok ? 'error' : 'muted' }, push.last ? (push.last.ok ? `☁ ${t('backup.push_ok', { time: PH.fmtTime(push.last.at) })}` : `☁ ${t('backup.push_failed', { err: push.last.error || '' })}`) : `☁ ${t('backup.push_none')}`, ' ', h('button', { type: 'button', onclick: async () => { try { await api('/api/backups/push', { method: 'POST', body: {} }); say('ok', t('backup.push_sent')); } catch (ex) { say('error', t('error.push_failed')); } await loadBackups(); } }, t('backup.push_now'))) : h('p', { class: 'muted' }, t('backup.push_off'));
+    list.replaceChildren(h('p', { class: 'muted' }, t('backup.auto', { n: keep })), pushLine, daily ? h('p', { class: 'muted' }, t('backup.last', { time: PH.fmtTime(daily.at) })) : '',
       backups.length ? h('div', { style: 'overflow-x:auto' }, h('table', {}, h('tbody', {}, backups.map((b) => h('tr', {},
         h('td', {}, h('code', {}, b.name), b.safety ? h('span', { class: 'safety-tag' }, t('backup.safety')) : ''),
         h('td', {}, `${Math.max(1, Math.round(b.size / 1024))} KB`), h('td', {}, PH.fmtTime(b.at)),

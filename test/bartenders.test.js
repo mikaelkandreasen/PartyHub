@@ -14,18 +14,18 @@ before(async () => {
 after(() => s.stop());
 
 test('each bartender has an own PIN; PINs and names are unique', async () => {
-  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '1111' }, admin)).status, 201);
-  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Bo', pin: '2222' }, admin)).status, 201);
-  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Cy', pin: '1111' }, admin)).json.error, 'pin_in_use');
-  assert.equal((await s.call('POST', '/api/bartenders', { name: 'anna', pin: '3333' }, admin)).json.error, 'name_in_use');
-  assert.equal((await s.call('POST', '/api/bartenders', { name: '', pin: '3333' }, admin)).json.error, 'invalid_name');
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Anna', pin: '111111' }, admin)).status, 201);
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Bo', pin: '222222' }, admin)).status, 201);
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'Cy', pin: '111111' }, admin)).json.error, 'pin_in_use');
+  assert.equal((await s.call('POST', '/api/bartenders', { name: 'anna', pin: '333333' }, admin)).json.error, 'name_in_use');
+  assert.equal((await s.call('POST', '/api/bartenders', { name: '', pin: '333333' }, admin)).json.error, 'invalid_name');
   const list = (await s.call('GET', '/api/bartenders', undefined, admin)).json.bartenders;
   assert.deepEqual(list.map((b) => b.name), ['Anna', 'Bo']);
   assert.ok(!JSON.stringify(list).includes('pin'), 'the list never shows PINs or hashes');
 });
 
 test('drinks are counted on the bartender who logged in, and shown in the statistics', async () => {
-  const a = await login('1111'); const b = await login('2222');
+  const a = await login('111111'); const b = await login('222222');
   assert.equal(a.r.json.name, 'Anna');
   assert.equal((await s.call('GET', '/api/bar', undefined, a.cookie)).json.bartender, 'Anna');
   await s.call('POST', '/api/pours', { drinkId: 'mojito', count: 2 }, a.cookie);
@@ -35,8 +35,8 @@ test('drinks are counted on the bartender who logged in, and shown in the statis
 });
 
 test('unlocking with another PIN switches to that bartender', async () => {
-  const a = await login('1111');
-  const u = await s.call('POST', '/api/bar/unlock', { pin: '2222' }, a.cookie);
+  const a = await login('111111');
+  const u = await s.call('POST', '/api/bar/unlock', { pin: '222222' }, a.cookie);
   assert.equal(u.status, 200);
   assert.equal(u.json.name, 'Bo');
   const switched = u.cookies.find((c) => c.startsWith('ph_bar='));
@@ -44,29 +44,29 @@ test('unlocking with another PIN switches to that bartender', async () => {
 });
 
 test('a bartender who is switched off or deleted is out at once', async () => {
-  const b = await login('2222');
+  const b = await login('222222');
   const id = (await s.call('GET', '/api/bartenders', undefined, admin)).json.bartenders.find((x) => x.name === 'Bo').id;
   assert.equal((await s.call('GET', '/api/bar', undefined, b.cookie)).status, 200);
   assert.equal((await s.call('PUT', `/api/bartenders/${id}`, { active: false }, admin)).json.active, false);
   assert.equal((await s.call('GET', '/api/bar', undefined, b.cookie)).status, 401, 'the old session stops');
-  assert.equal((await login('2222')).r.status, 401, 'and the PIN no longer works');
-  await s.call('PUT', `/api/bartenders/${id}`, { active: true, pin: '4444' }, admin);
-  assert.equal((await login('4444')).r.status, 200);
-  assert.equal((await login('2222')).r.status, 401, 'the PIN was changed');
+  assert.equal((await login('222222')).r.status, 401, 'and the PIN no longer works');
+  await s.call('PUT', `/api/bartenders/${id}`, { active: true, pin: '444444' }, admin);
+  assert.equal((await login('444444')).r.status, 200);
+  assert.equal((await login('222222')).r.status, 401, 'the PIN was changed');
   await s.call('DELETE', `/api/bartenders/${id}`, undefined, admin);
-  assert.equal((await s.call('GET', '/api/bar', undefined, (await login('4444')).cookie)).status, 401);
+  assert.equal((await s.call('GET', '/api/bar', undefined, (await login('444444')).cookie)).status, 401);
 });
 
 test('a PIN from before 0.5 becomes the bartender "Bartender"', async () => {
   const s2 = await start();
   try {
-    const hash = (await (async () => { const crypto = require('node:crypto'); const salt = crypto.randomBytes(16); return `${salt.toString('hex')}:${crypto.scryptSync('5678', salt, 32).toString('hex')}`; })());
+    const hash = (await (async () => { const crypto = require('node:crypto'); const salt = crypto.randomBytes(16); return `${salt.toString('hex')}:${crypto.scryptSync('567890', salt, 32).toString('hex')}`; })());
     s2.app.db.prepare("INSERT INTO settings (key, value) VALUES ('bar_pin', ?)").run(hash);
     const dir = s2.app.cfg.dataDir;
     await s2.stop();
     const s3 = await start({ dataDir: dir });
     try {
-      const r = await s3.call('POST', '/api/bar/login', { pin: '5678' });
+      const r = await s3.call('POST', '/api/bar/login', { pin: '567890' });
       assert.equal(r.status, 200);
       assert.equal(r.json.name, 'Bartender');
       assert.equal(s3.app.db.prepare("SELECT COUNT(*) n FROM settings WHERE key = 'bar_pin'").get().n, 0);
@@ -79,13 +79,13 @@ test('restore: a chosen copy replaces the data, a safety copy is made, sign-in s
   try {
     const ad = (await sr.call('POST', '/api/login', { password: 'pw' })).cookies.find((c) => c.startsWith('ph_admin='));
     await sr.call('PUT', '/api/tables', { tables: ['Bord 1', 'Bord 2'] }, ad);
-    await sr.call('POST', '/api/bartenders', { name: 'Anna', pin: '1111' }, ad);
+    await sr.call('POST', '/api/bartenders', { name: 'Anna', pin: '111111' }, ad);
     const made = await sr.call('POST', '/api/backups', {}, ad);
     assert.equal(made.status, 200);
     const name = made.json.name;
     // change things after the copy
     await sr.call('PUT', '/api/tables', { tables: ['X'] }, ad);
-    await sr.call('POST', '/api/bartenders', { name: 'Bo', pin: '2222' }, ad);
+    await sr.call('POST', '/api/bartenders', { name: 'Bo', pin: '222222' }, ad);
     const secret = "INSERT OR REPLACE INTO settings (key, value) VALUES ('totp_secret', 'keepme')";
     sr.app.db.exec(secret);
     assert.equal((await sr.call('POST', `/api/backups/${name}/restore`, {}, ad)).json.error, 'confirm_required');

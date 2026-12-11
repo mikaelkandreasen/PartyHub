@@ -18,7 +18,7 @@ ADMIN.register('bar', 'tab.bar', async (box) => {
     bbox.replaceChildren(bartenders.length ? h('div', {}, bartenders.map((b) => {
       const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'new-password', placeholder: t('bartenders.new_pin'), 'aria-label': t('bartenders.new_pin') });
       return h('div', { class: 'brow' },
-        h('strong', { class: b.active ? '' : 'muted' }, b.name, b.active ? '' : ` (${t('bartenders.off')})`), pin,
+        h('strong', { class: b.active ? '' : 'muted' }, b.name, b.active ? '' : ` (${t('bartenders.off')})`, b.weakPin ? h('span', { class: 'weak', title: t('bartenders.weak_hint') }, ` ⚠ ${t('bartenders.weak')}`) : ''), pin,
         h('button', { type: 'button', onclick: () => run(() => api(`/api/bartenders/${b.id}`, { method: 'PUT', body: { pin: pin.value } }), t('bartenders.pin_saved')) }, t('bartenders.change_pin')),
         h('button', { type: 'button', onclick: () => run(() => api(`/api/bartenders/${b.id}`, { method: 'PUT', body: { active: !b.active } })) }, b.active ? t('bartenders.switch_off') : t('bartenders.switch_on')),
         h('button', { type: 'button', class: 'danger', onclick: () => { if (confirm(t('bartenders.delete_confirm', { name: b.name }))) run(() => api(`/api/bartenders/${b.id}`, { method: 'DELETE' })); } }, t('common.delete')));

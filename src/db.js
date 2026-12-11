@@ -169,6 +169,36 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 6,
+    sql: `
+      CREATE TABLE auth_failures (ts INTEGER NOT NULL, scope TEXT NOT NULL, ip TEXT NOT NULL);
+      CREATE INDEX auth_failures_scope ON auth_failures (scope, ts);
+      ALTER TABLE bartenders ADD COLUMN pin_len INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN reject_reason TEXT NOT NULL DEFAULT '';
+      CREATE TABLE order_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id INTEGER NOT NULL,
+        ts INTEGER NOT NULL,
+        who TEXT NOT NULL DEFAULT '',
+        from_status TEXT NOT NULL DEFAULT '',
+        to_status TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX order_events_order ON order_events (order_id);
+      CREATE TABLE pour_corrections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        who TEXT NOT NULL DEFAULT '',
+        drink_id TEXT NOT NULL,
+        drink_name TEXT NOT NULL,
+        pour_ts INTEGER NOT NULL,
+        pour_by TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT ''
+      );
+    `,
+  },
 ];
 
 function migrate(db, file) {

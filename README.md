@@ -226,3 +226,14 @@ npm test                            # node:test, no dependencies
 
 Every release bumps `version` in `package.json` and adds an entry to `CHANGELOG.md`; the version is shown in the
 footer and on the About page. The first-start drinks are in `seed.json`.
+
+## Security and operations (0.7)
+
+- **PINs** are 6-12 digits. Wrong attempts are counted in the database (admin login 5 / 10 min per address; PIN 5 per address, 30 in total). *Admin > Security* lifts a lock, lists admin sign-ins and can sign devices or all bartenders out.
+- **Sessions:** admin 12 h, 4 h idle (`ADMIN_IDLE_MIN`); bartender 8 h.
+- **Undo:** bartenders undo only their own latest drink; the admin any. Undos are logged.
+- **Orders** are versioned and have a history; a guest's link stops working 6 h after the order is finished.
+- **Display names:** Admin > Display chooses full name, initial or number only.
+- **Statistics** include per-hour and per-bartender rates and a CSV export.
+- **Notifications:** Admin > Alarms can also send new-order/ready/login/startup messages to the webhook.
+- **Off-site backup:** `BACKUP_PUSH_URL=https://host/remote.php/dav/files/user/PartyHub` (+ `BACKUP_PUSH_USER`, `BACKUP_PUSH_PASS`) uploads each backup with HTTP PUT. The credentials live only in the environment.

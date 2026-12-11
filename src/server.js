@@ -44,7 +44,8 @@ function createApp(overrides = {}) {
   if (cfg.production && String(cfg.sessionSecret).length < 16) throw new Error('SESSION_SECRET must be set (at least 16 characters, e.g. `openssl rand -hex 32`)');
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   const db = openDb(path.join(cfg.dataDir, 'partyhub.db'));
-  const auth = makeAuth(cfg);
+  let barEpochFn = () => 0;
+  const auth = makeAuth(cfg, () => barEpochFn());
   const cfAccess = makeCfAccess(cfg);
 
   const row = (sql, ...args) => db.prepare(sql).get(...args);
@@ -52,6 +53,7 @@ function createApp(overrides = {}) {
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   const setting = (k) => (row('SELECT value FROM settings WHERE key = ?', k) || {}).value;
   const setSetting = (k, v) => run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v);
+  barEpochFn = () => Number(setting('bar_epoch') || 0);
   const twofaEnabled = () => !!setting('totp_secret');
   const ticketTries = new Map();
   setInterval(() => ticketTries.clear(), 10 * 60 * 1000).unref();
@@ -109,7 +111,9 @@ function createApp(overrides = {}) {
   // Cross-site writes are refused: an Origin header must match this host (or PUBLIC_URL).
   function sameOrigin(req) {
     const origin = req.headers.origin;
-    if (!origin) return true;
+    // No Origin header: allowed for tools like curl, but a browser always says where the request came from, so a
+    // browser request that is marked cross-site is refused even without an Origin.
+    if (!origin) { const sfs = req.headers['sec-fetch-site']; return !sfs || sfs === 'same-origin' || sfs === 'none'; }
     let host;
     try { host = new URL(origin).host; } catch { return false; }
     const allowed = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean);
@@ -118,7 +122,15 @@ function createApp(overrides = {}) {
   }
 
   const cookiesOf = (req) => U.parseCookies(req.headers.cookie);
-  const isAdmin = (req) => auth.verify(cookiesOf(req)[auth.COOKIE]);
+  // An admin cookie is only good while its login row is open: logging out, being revoked or sitting idle ends it.
+  const isAdmin = (req) => {
+    const sid = auth.verify(cookiesOf(req)[auth.COOKIE]);
+    if (!sid) return null;
+    const l = row('SELECT ended_at, last_seen_at FROM admin_logins WHERE id = ?', sid);
+    if (!l || l.ended_at) return null;
+    if (Date.now() - l.last_seen_at > cfg.adminIdleMs) { endAdminSession(sid, 'timeout'); return null; }
+    return sid;
+  };
   // Bartender id from the bar cookie: 0 = the admin's kiosk, null = no valid token. A removed or switched-off bartender stops at once.
   const barIdOf = (req) => {
     const id = auth.verifyBar(cookiesOf(req)[auth.BAR_COOKIE]);
@@ -273,6 +285,36 @@ function createApp(overrides = {}) {
     }));
     U.sendJson(res, 200, { logins: list });
   });
+  // Active admin sessions: see them, end one, or end all but this one. "Sign all bartenders out" raises the bar epoch.
+  const activeSessions = () => rows('SELECT * FROM admin_logins WHERE ended_at IS NULL AND last_seen_at > ? ORDER BY started_at DESC', Date.now() - cfg.adminIdleMs);
+  route('GET', '/api/sessions', ADMIN, ({ res, admin }) => U.sendJson(res, 200, {
+    idleMinutes: Math.round(cfg.adminIdleMs / 60000),
+    sessions: activeSessions().map((l) => ({ id: l.id, startedAt: l.started_at, lastSeenAt: l.last_seen_at, ip: l.ip, method: l.method, country: l.country, city: l.city, userAgent: l.user_agent, current: l.id === admin })),
+  }));
+  route('POST', '/api/sessions/revoke-others', ADMIN, ({ res, admin, ip }) => {
+    let n = 0;
+    for (const l of activeSessions()) if (l.id !== admin) { endAdminSession(l.id, 'revoked'); n++; }
+    audit(db, 'admin', ip, 'sessions_revoked_others', { n });
+    U.sendJson(res, 200, { revoked: n });
+  });
+  route('POST', '/api/sessions/:id/revoke', ADMIN, ({ res, params, admin, ip }) => {
+    const l = row('SELECT id FROM admin_logins WHERE id = ? AND ended_at IS NULL', params.id);
+    if (!l) throw U.httpError(404, 'not_found');
+    endAdminSession(l.id, 'revoked');
+    audit(db, 'admin', ip, 'session_revoked', { own: l.id === admin });
+    U.sendJson(res, 200, { ok: true, own: l.id === admin });
+  });
+  route('POST', '/api/bar-sessions/revoke', ADMIN, ({ res, ip }) => {
+    setSetting('bar_epoch', String(barEpochFn() + 1));
+    audit(db, 'admin', ip, 'bar_sessions_revoked');
+    U.sendJson(res, 200, { ok: true });
+  });
+  route('POST', '/api/security/unlock', ADMIN, ({ res, ip }) => {
+    run('DELETE FROM auth_failures');
+    audit(db, 'admin', ip, 'security_unlocked');
+    U.sendJson(res, 200, { ok: true });
+  });
+
   // keep login history, audit log, pours and orders for cfg.retentionDays days (150 by default)
   const pruneLogins = () => {
     const cutoff = Date.now() - cfg.retentionDays * 86400000;
@@ -280,13 +322,35 @@ function createApp(overrides = {}) {
     run('DELETE FROM audit_log WHERE ts < ?', cutoff);
     run('DELETE FROM pours WHERE ts < ?', cutoff);
     run('DELETE FROM orders WHERE created_at < ?', cutoff);
+    run('DELETE FROM order_events WHERE ts < ?', cutoff);
+    run('DELETE FROM pour_corrections WHERE ts < ?', cutoff);
+    run('DELETE FROM auth_failures WHERE ts < ?', Date.now() - 86400000);
   };
   pruneLogins();
   const pruneTimer = setInterval(pruneLogins, 24 * 3600 * 1000);
   pruneTimer.unref();
 
   // --- admin session (password, then an authenticator code when two-factor is on)
-  const loginLimiter = U.limiter(5, 10 * 60 * 1000);
+  // Failed sign-ins are counted in the database, so a restart does not reset them. perIp: failures from one address;
+  // global: failures from everybody together (a guess spread over many addresses). reset(ip) forgets one address.
+  function failGate(scope, { perIp, perIpMs, global = Infinity, globalMs = perIpMs }) {
+    const count = (since, ip) => (ip === undefined
+      ? row('SELECT COUNT(*) AS n FROM auth_failures WHERE scope = ? AND ts > ?', scope, since)
+      : row('SELECT COUNT(*) AS n FROM auth_failures WHERE scope = ? AND ts > ? AND ip = ?', scope, since, ip)).n;
+    return {
+      code(ip) {
+        const now = Date.now();
+        if (global !== Infinity && count(now - globalMs) >= global) return 'locked';
+        return count(now - perIpMs, ip || '') >= perIp ? 'too_many_attempts' : null;
+      },
+      check(ip) { const c = this.code(ip); if (c === 'locked') throw U.httpError(429, `${scope}_locked`); if (c) throw U.httpError(429, c); },
+      blocked(ip) { return !!this.code(ip); },
+      record(ip) { run('INSERT INTO auth_failures (ts, scope, ip) VALUES (?,?,?)', Date.now(), scope, ip || ''); },
+      reset(ip) { run('DELETE FROM auth_failures WHERE scope = ? AND ip = ?', scope, ip || ''); },
+    };
+  }
+  const loginLimiter = failGate('login', { perIp: 5, perIpMs: 10 * 60 * 1000 });
+  const pinGate = failGate('pin', { perIp: 5, perIpMs: 10 * 60 * 1000, global: 30, globalMs: 10 * 60 * 1000 });
 
   // an authenticator code (each 30 s step works once) or a one-time recovery code
   function checkSecondFactor(input) {
@@ -436,7 +500,7 @@ function createApp(overrides = {}) {
 
   const features = registerFeatures({
     route, ADMIN, BAR, PUBLIC, page, db, row, rows, run, setting, setSetting, audit, U, cfg, auth, isHttps, str,
-    parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf,
+    parseDrinkInput, parseLinks, listDrinks, listLinks, newDrinkId, drinkOut, barIdOf, pinGate,
   });
 
   // ---------------------------------------------------------------- dispatcher

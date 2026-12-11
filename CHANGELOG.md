@@ -4,6 +4,22 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.7.0
+
+Security and stability release ("Foundation"), based on an external review of 0.6.0.
+
+- **PINs are 6-12 digits.** Existing shorter PINs keep working but are flagged "Weak PIN" in Admin and on the new Security tab.
+- **Rate limiting in the database**, so it survives restarts: admin login 5 failures / 10 min per address; bartender PIN 5 per address and 30 in total / 10 min. An admin can lift a lock on the Security tab. Note: the global PIN lock can be triggered by anyone who can reach the bar page; it only blocks bartender login for about ten minutes.
+- **Sessions:** admin logins are tracked and can be revoked (one, all others, or log out for real); admin sessions end after 4 h idle (`ADMIN_IDLE_MIN`). Bartender logins last 8 h and can all be revoked at once. Old bartender cookies are invalid after upgrading.
+- **CSRF:** requests without an Origin header are only accepted if the browser says `Sec-Fetch-Site` is same-origin/none (or sends nothing at all, as curl does).
+- **Undo:** a bartender can undo only their own latest drink (15 min); the admin can undo any. Every undo is logged with an optional reason.
+- **Orders:** the insert and capacity check is one transaction; orders have a version number (a stale click gets `stale_order` and a refresh); every status change is stored in an order history; a cancelled order can carry a reason that the guest sees; finished order links stop working after 6 h; the bartender list groups orders by table.
+- **Display:** choose whether the TV shows full names, first letter only, or only the order number.
+- **Statistics:** drinks per hour, per category, per bartender per hour, average wait, undone drinks, and a CSV export (formula-injection safe).
+- **Notifications:** optional low-priority webhook messages for new order, order ready, bartender login, startup and failed off-site backup.
+- **Off-site backup:** set `BACKUP_PUSH_URL` (and optionally `BACKUP_PUSH_USER/PASS`) to PUT every backup to a WebDAV/Nextcloud folder; status and a "send now" button on the Backup tab. Tested against a simulated server only.
+- Migration 6. New `ROADMAP.md` lists what the review suggested that is not built yet.
+
 ## 0.6.0
 
 - **Up to 20 draught beers** (was 3). The keg form now has a label above every field (Name, Glass (cl), Keg (liters)) so the headings can no longer sit over the wrong column. On the bar page the beer cards scroll in their own area when there are more than three.
