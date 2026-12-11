@@ -66,8 +66,22 @@ ADMIN.register('schedule', 'tab.schedule', async (box) => {
     list.prepend(c); c.scrollIntoView({ block: 'nearest' });
   };
 
+  // ---- Home Assistant / automation webhook
+  const autoBox = h('div', { class: 'card' });
+  async function loadAuto() {
+    const a = await api('/api/automation');
+    const url = h('input', { type: 'url', maxlength: 300, value: a.url, placeholder: 'http://homeassistant.local:8123/api/webhook/partyhub', 'aria-label': t('auto.url') });
+    const evs = a.all.map((k) => h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-k': k, checked: a.events.includes(k) }), h('span', {}, t(`auto.ev_${k}`))));
+    const m = h('p', { class: 'msg', role: 'status' });
+    const save = async () => { try { await api('/api/automation', { method: 'PUT', body: { url: url.value.trim(), events: evs.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.dataset.k) } }); m.className = 'msg ok'; m.textContent = t('barcfg.saved'); } catch (ex) { m.className = 'msg error'; m.textContent = ex.code === 'invalid_url' ? t('error.invalid_url') : errorText(ex); } };
+    const test = async () => { await save(); try { const r = await api('/api/automation/test', { method: 'POST', body: {} }); m.className = r.ok ? 'msg ok' : 'msg error'; m.textContent = r.ok ? t('auto.test_ok') : t('auto.test_failed', { err: r.last.error }); } catch (ex) { m.className = 'msg error'; m.textContent = ex.code === 'no_webhook' ? t('auto.need_url') : errorText(ex); } };
+    autoBox.replaceChildren(h('h3', {}, t('auto.title')), h('p', { class: 'muted' }, t('auto.intro')), h('label', {}, t('auto.url')), url, h('p', { class: 'muted' }, t('auto.events')), ...evs,
+      h('div', { class: 'row', style: 'margin-top:.5rem' }, h('button', { type: 'button', onclick: test }, t('auto.test')), h('button', { type: 'button', class: 'primary', onclick: save }, t('common.save'))), m,
+      a.last.at ? h('p', { class: a.last.ok ? 'muted' : 'error' }, t('auto.last', { event: a.last.event, time: PH.fmtTime(a.last.at), result: a.last.ok ? 'OK' : a.last.error })) : '');
+  }
   box.replaceChildren(h('h2', {}, t('sched.title_h')), h('p', { class: 'muted' }, t('sched.intro')), status,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => addNew('happy') }, `🍹 ${t('sched.add_happy')}`), h('button', { type: 'button', onclick: () => addNew('info') }, `📣 ${t('sched.add_info')}`)),
-    msg, list);
+    msg, list, h('h2', {}, t('auto.title')), autoBox);
   await load();
+  await loadAuto();
 });

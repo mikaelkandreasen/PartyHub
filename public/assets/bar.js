@@ -38,11 +38,12 @@
   const ordersBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openOrders(orders, setOrders) });
   const alertsBtn = h('button', { type: 'button', class: 'alert', hidden: true, onclick: () => BarTools.openAlerts(alerts) });
   const requestsBtn = h('button', { type: 'button', hidden: true, onclick: () => BarTools.openRequests() }, '🎧 ' + t('requests.title'));
+  const queueChip = h('span', { class: 'who', hidden: true, title: '' });
   const whoChip = h('span', { class: 'who', hidden: true });
   const stockBtn = h('button', { type: 'button', onclick: () => BarTools.openStock(() => load(true)) }, '📦 ' + t('bar.stock'));
   topbar.append(
     h('span', { class: 'brand' }, h('img', { class: 'brandlogo', src: '/brand/SAEM_logo_reverse.svg', alt: 'SAEM' }), h('span', { class: 'product' }, t('app.name'))),
-    linksBox, alertsBtn, ordersBtn, requestsBtn, musicBtn, stockBtn, counterBtn, whoChip, fsBtn,
+    linksBox, alertsBtn, ordersBtn, requestsBtn, musicBtn, stockBtn, counterBtn, queueChip, whoChip, fsBtn,
     h('a', { id: 'adm', class: 'btn', href: '/login?next=/admin&back=/bar' }, t('bar.admin')));
   const offlineBar = h('div', { class: 'offline', hidden: true, role: 'status' }, t('bar.offline'));
   topbar.after(offlineBar);
@@ -91,12 +92,43 @@
   document.body.append(dlg);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 
-  async function pour(d) {
+  // Drinks made while the connection is down are kept on this device and sent when it is back (once each).
+  const QKEY = 'ph_pour_queue';
+  const readQueue = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
+  const writeQueue = (q) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* private mode: in memory only */ } queueChip.textContent = `⏳ ${q.reduce((n, p) => n + p.count, 0)}`; queueChip.hidden = !q.length; };
+  const nonceOf = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  let flushing = false;
+  async function flushQueue() {
+    if (flushing) return;
+    flushing = true;
     try {
-      data.counters = await api('/api/pours', { method: 'POST', body: { drinkId: d.id, count: portions } });
+      let q = readQueue();
+      while (q.length) {
+        try { data.counters = await api('/api/pours', { method: 'POST', body: q[0], redirectOn401: false }); } catch (ex) {
+          if (ex instanceof TypeError || ex.status >= 500) break;      // still offline: try again later
+          if (ex.status === 401) break;                               // signed out: keep them until sign-in
+        }
+        q = readQueue().slice(1); writeQueue(q);                     // sent, or rejected for good (e.g. the drink was deleted)
+        renderTopCounter(); renderTiles();
+      }
+    } finally { flushing = false; }
+  }
+  setInterval(flushQueue, 10000);
+  writeQueue(readQueue());
+  async function pour(d) {
+    const body = { drinkId: d.id, count: portions, nonce: nonceOf(), at: Date.now() };
+    try {
+      data.counters = await api('/api/pours', { method: 'POST', body, redirectOn401: false });
       renderTopCounter(); renderTiles();
       toast(t('bar.poured', { name: d.name, n: portions }));
-    } catch (ex) { toast(offline ? t('bar.offline') : errorText(ex), true); }
+    } catch (ex) {
+      if (ex instanceof TypeError) {
+        writeQueue([...readQueue(), body]);
+        data.counters = { ...data.counters, total: data.counters.total + portions, byDrink: { ...data.counters.byDrink, [d.id]: (data.counters.byDrink[d.id] || 0) + portions } };
+        renderTopCounter(); renderTiles();
+        toast(t('bar.saved_offline', { name: d.name, n: portions }));
+      } else if (ex.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname)}`; } else toast(errorText(ex), true);
+    }
   }
   function renderRecipe() {
     const d = current;
@@ -218,7 +250,7 @@
       if (!data) cat = fresh.event && fresh.event.drinkIds.length ? '__event' : '';
       data = fresh;
       BarTools.me = fresh.bartender || ''; requestsBtn.hidden = !fresh.requestsOn; whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
-      offline = false; offlineBar.hidden = true;
+      offline = false; offlineBar.hidden = true; flushQueue();
       renderAll();
     } catch (ex) {
       if (ex.status === 401) { location.href = '/login?next=%2Fbar&mode=bar'; return; }

@@ -634,5 +634,22 @@
   "requests.admin_intro": "Gæsterne kan ønske sange fra menuen. Bartenderne godkender dem, og de godkendte vises på displayet.",
   "requests.admin_on": "Tillad sangønsker fra gæster",
   "display.requests": "Ønsker",
-  "display.w_requests": "Sangønsker"
+  "display.w_requests": "Sangønsker",
+  "bar.saved_offline": "Ingen forbindelse – {n}× {name} er gemt og sendes, når nettet er tilbage.",
+  "auto.title": "Automatisering (Home Assistant)",
+  "auto.intro": "PartyHub kan give besked til Home Assistant (eller Node-RED), så lys og stemning følger festen, fx dæmpet lys når happy hour slutter. I Home Assistant opretter du en automation med en Webhook-trigger og indsætter dens adresse her.",
+  "auto.url": "Webhook-adresse",
+  "auto.events": "Send besked når:",
+  "auto.test": "Send test",
+  "auto.test_ok": "Testbeskeden blev modtaget.",
+  "auto.test_failed": "Testen mislykkedes: {err}",
+  "auto.need_url": "Indsæt først en adresse.",
+  "auto.last": "Seneste besked: {event} kl. {time} – {result}",
+  "auto.ev_happy_hour_start": "Happy hour starter",
+  "auto.ev_happy_hour_end": "Happy hour slutter",
+  "auto.ev_info_start": "Information starter",
+  "auto.ev_info_end": "Information slutter",
+  "auto.ev_order_new": "Ny bestilling",
+  "auto.ev_order_ready": "Bestilling klar",
+  "auto.ev_started": "PartyHub starter"
 }

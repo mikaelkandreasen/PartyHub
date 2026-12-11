@@ -10,6 +10,7 @@ const { Sonos, SonosError, validHost } = require('./sonos');
 const { alcoholStats, stockKeys, parseIngredient } = require('./ingredients');
 const { registerMonitor } = require('./monitor');
 const { registerDisplay } = require('./display');
+const { registerAutomation } = require('./automation');
 const { registerSchedule } = require('./schedule');
 const { registerCocktails } = require('./cocktails');
 
@@ -501,7 +502,13 @@ function registerFeatures(ctx) {
     const d = row('SELECT id, name FROM drinks WHERE id = ?', String(b.drinkId || ''));
     if (!d) throw U.httpError(404, 'not_found');
     const n = Math.round(num(b.count, 1, 50, 1));
-    tx(() => { for (let i = 0; i < n; i++) recordPour(d.id, d.name, activeEventId(), who(req)); });
+    // a drink the bar page saved while the Wi-Fi was down arrives later with its own time and a one-time key,
+    // so a retry after a lost answer is never counted twice
+    const nonce = /^[A-Za-z0-9_-]{8,40}$/.test(String(b.nonce || '')) ? String(b.nonce) : '';
+    const at = Number(b.at);
+    const when = Number.isFinite(at) && at < Date.now() + 60000 && at > Date.now() - 12 * 3600 * 1000 ? at : Date.now();
+    if (nonce && row('SELECT 1 AS x FROM pours WHERE nonce = ?', nonce)) return U.sendJson(res, 200, { ...counters(), duplicate: true });
+    tx(() => { for (let i = 0; i < n; i++) { const id = recordPour(d.id, d.name, activeEventId(), who(req)); run('UPDATE pours SET ts = ?, nonce = ? WHERE id = ?', when, i === 0 ? nonce : '', id); } });
     U.sendJson(res, 200, counters());
   });
   // A bartender can undo only their own latest drink; an admin can undo anybody's. Every correction is kept with the reason.
@@ -967,13 +974,14 @@ function registerFeatures(ctx) {
 
   const schedule = registerSchedule({ route, ADMIN, db, row, rows, run, audit, U, str });
 
+  const automation = registerAutomation({ route, ADMIN, db, setting, setSetting, audit, U, str, cfg, agenda: () => schedule.agenda() });
   const cocktails = registerCocktails({ route, BAR, U, cfg });
 
   const monitor = registerMonitor({
     route, ADMIN, BAR, db, row, rows, run, setting, setSetting, audit, U, cfg, str, listLinks, lastBackupAt,
     kegState: () => rows('SELECT * FROM kegs WHERE active = 1').map(kegOut),
   });
-  eventHook = (k, p) => monitor.notifyEvent(k, p);
+  eventHook = (k, p) => { monitor.notifyEvent(k, p); if (k === 'new_order') automation.fire('order_new', p); else if (k === 'order_ready') automation.fire('order_ready', p); else if (k === 'started') automation.fire('started', {}); };
   notifyEvent('started');
 
   const display = registerDisplay({
@@ -982,7 +990,7 @@ function registerFeatures(ctx) {
     approvedRequests: () => rows(`SELECT name, text FROM song_requests WHERE status = 'approved' AND ts > ? ORDER BY id LIMIT 8`, Date.now() - 6 * 3600 * 1000),
   });
 
-  return { stop() { clearInterval(backupTimer); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
+  return { stop() { clearInterval(backupTimer); automation.stop(); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
 }
 
 module.exports = { registerFeatures };

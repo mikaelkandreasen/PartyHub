@@ -634,5 +634,22 @@
   "requests.admin_intro": "Guests can request songs from the menu. Bartenders approve them and the approved ones show on the display.",
   "requests.admin_on": "Allow song requests from guests",
   "display.requests": "Requests",
-  "display.w_requests": "Song requests"
+  "display.w_requests": "Song requests",
+  "bar.saved_offline": "No connection – {n}× {name} is saved and will be sent when the network is back.",
+  "auto.title": "Automation (Home Assistant)",
+  "auto.intro": "PartyHub can notify Home Assistant (or Node-RED) so lights and mood follow the party, e.g. dim the lights when happy hour ends. In Home Assistant, create an automation with a Webhook trigger and paste its address here.",
+  "auto.url": "Webhook address",
+  "auto.events": "Send a message when:",
+  "auto.test": "Send test",
+  "auto.test_ok": "The test message was received.",
+  "auto.test_failed": "The test failed: {err}",
+  "auto.need_url": "Enter an address first.",
+  "auto.last": "Last message: {event} at {time} – {result}",
+  "auto.ev_happy_hour_start": "Happy hour starts",
+  "auto.ev_happy_hour_end": "Happy hour ends",
+  "auto.ev_info_start": "Announcement starts",
+  "auto.ev_info_end": "Announcement ends",
+  "auto.ev_order_new": "New order",
+  "auto.ev_order_ready": "Order ready",
+  "auto.ev_started": "PartyHub starts"
 }

@@ -241,3 +241,8 @@ footer and on the About page. The first-start drinks are in `seed.json`.
 ## Stock (0.8)
 
 *Admin > Lager* lists every ingredient found in the recipes. Type how many cl you have; from then on each made drink takes the cl written in its recipe lines. At 0 the ingredient is marked "out" and the drinks that need it are hidden from the bar and the guest menu. "Warn at" raises an alarm before that. Undoing a drink puts the cl back. Guests can leave a note on an order, and bartenders can claim orders.
+
+## Offline and automation (0.11)
+
+- If the Wi-Fi drops while the bar page is open, "Made" still works: drinks wait on the device (⏳) and are sent later with their real time.
+- *Admin > Tidsplan > Automation* sends JSON like `{"event":"happy_hour_start","title":"Happy hour","at":1760000000000}` to a webhook. Home Assistant: trigger type "Webhook", method POST.

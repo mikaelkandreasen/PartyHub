@@ -95,3 +95,18 @@ test('shopping list: low and out ingredients, and usage per event', async () => 
   const none = (await s.call('GET', '/api/shopping?event=99999', undefined, admin)).json;
   assert.deepEqual(none.usage, []);
 });
+
+test('a drink saved offline arrives later with its own time, and a retry is not counted twice', async () => {
+  const before = (await s.call('GET', '/api/bar', undefined, bar)).json.counters.total;
+  const at = Date.now() - 20 * 60000;
+  const a = await s.call('POST', '/api/pours', { drinkId: s.drink, count: 2, nonce: 'abcdef123456', at }, bar);
+  assert.equal(a.json.total, before + 2);
+  const again = await s.call('POST', '/api/pours', { drinkId: s.drink, count: 2, nonce: 'abcdef123456', at }, bar);
+  assert.equal(again.json.total, before + 2, 'same key: not counted again');
+  assert.equal(again.json.duplicate, true);
+  const r = s.app.db.prepare("SELECT ts FROM pours WHERE nonce = 'abcdef123456'").get();
+  assert.ok(Math.abs(r.ts - at) < 5);
+  const future = await s.call('POST', '/api/pours', { drinkId: s.drink, count: 1, nonce: 'zzzzzzzz9999', at: Date.now() + 3600000 }, bar);
+  assert.equal(future.status, 200);
+  assert.ok(s.app.db.prepare("SELECT ts FROM pours WHERE nonce = 'zzzzzzzz9999'").get().ts <= Date.now() + 1000, 'a time in the future is ignored');
+});

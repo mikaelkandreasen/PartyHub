@@ -4,6 +4,11 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.11.0
+
+- **Works through Wi-Fi drop-outs (bar page):** a drink marked as made while the connection is down is kept on the device (⏳ counter in the top bar), counted straight away on the screen, and sent when the network is back, with its real time and a one-time key so a retry never counts twice. Needs the bar page to be open already; it does not load offline. Migration 9.
+- **Automation for Home Assistant** (Admin > Tidsplan): PartyHub POSTs a small JSON message to one webhook when a happy hour or announcement starts/ends, when an order arrives or is ready, and at startup. In Home Assistant use a Webhook trigger. Choose which events to send, send a test, see the last result.
+
 ## 0.10.0
 
 - **Guest DJ:** when switched on (Admin > Musik), guests can request a song from the menu (name + song, 5 per 10 minutes per device). Bartenders see the requests in a new "Song requests" dialog and approve, reject or mark them played. Approved requests show on the display (widget "Song requests", can be turned off). PartyHub does not play the songs by itself; the bartender queues them in Sonos or Karaoke Eternal. Migration 8; restore includes the requests.

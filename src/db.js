@@ -226,6 +226,13 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 9,
+    sql: `
+      ALTER TABLE pours ADD COLUMN nonce TEXT NOT NULL DEFAULT '';
+      CREATE UNIQUE INDEX pours_nonce ON pours (nonce) WHERE nonce != '';
+    `,
+  },
 ];
 
 function migrate(db, file) {
