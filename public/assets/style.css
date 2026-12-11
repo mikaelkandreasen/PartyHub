@@ -467,3 +467,5 @@ body.display .dagenda[hidden] { display: none; }
 .hourbars .hbar i { display: block; width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; }
 .tablegroup { border: 1px solid var(--gold); border-radius: var(--radius); padding: .5rem; margin-bottom: .75rem; }
 .tablegroup .tghead { padding: .25rem .25rem .5rem; }
+.ordnote { background: #fff7e0; border-left: 3px solid var(--gold); padding: .25rem .5rem; margin: .25rem 0; border-radius: 4px; }
+tr.outrow td { background: #fbeeee; }

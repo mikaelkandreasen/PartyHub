@@ -16,6 +16,7 @@ const TEXT = {
     disk: ({ freeMb }) => `Lidt plads tilbage på disken (${freeMb} MB)`,
     backup: ({ hours }) => `Ingen backup de seneste ${hours} timer`,
     keg: ({ name, left }) => (left === 0 ? `${name} er tom` : `${name} er snart tom (${left} glas)`),
+    stock: ({ name, left }) => (left === 0 ? `${name} er sluppet op` : `${name} er ved at løbe tør (${left} cl tilbage)`),
     orders: ({ n, minutes }) => `${n} bestilling(er) har ventet over ${minutes} min`,
     resolved: 'Er OK igen',
     events: { new_order: ({ name, n }) => `Ny bestilling fra ${name} (${n} drinks)`, order_ready: ({ name }) => `Bestilling til ${name} er klar`, bartender_login: ({ name }) => `${name} er logget ind på baren`, started: () => 'PartyHub er startet', backup_push_failed: () => 'Backup kunne ikke sendes til ekstern placering' },
@@ -29,6 +30,7 @@ const TEXT = {
     disk: ({ freeMb }) => `Little disk space left (${freeMb} MB)`,
     backup: ({ hours }) => `No backup in the last ${hours} hours`,
     keg: ({ name, left }) => (left === 0 ? `${name} is empty` : `${name} is nearly empty (${left} glasses)`),
+    stock: ({ name, left }) => (left === 0 ? `${name} has run out` : `${name} is running low (${left} cl left)`),
     orders: ({ n, minutes }) => `${n} order(s) have waited over ${minutes} min`,
     resolved: 'OK again',
     events: { new_order: ({ name, n }) => `New order from ${name} (${n} drinks)`, order_ready: ({ name }) => `Order for ${name} is ready`, bartender_login: ({ name }) => `${name} signed in at the bar`, started: () => 'PartyHub has started', backup_push_failed: () => 'Backup could not be sent to the off-site location' },
@@ -82,6 +84,10 @@ function registerMonitor(ctx) {
     for (const k of kegState()) {
       if (k.glassesTotal && k.glassesLeft === 0) add(`keg:${k.id}`, 'critical', { name: k.name, left: 0 });
       else if (k.glassesTotal && k.glassesLeft / k.glassesTotal <= 0.1) add(`keg:${k.id}`, 'warning', { name: k.name, left: k.glassesLeft });
+    }
+    for (const s of rows('SELECT key, ml, low_ml FROM stock_levels')) {
+      if (s.ml <= 0) add(`stock:${s.key}`, 'critical', { name: s.key, left: 0 });
+      else if (s.low_ml > 0 && s.ml <= s.low_ml) add(`stock:${s.key}`, 'warning', { name: s.key, left: Math.round(s.ml / 10) });
     }
     const waiting = row("SELECT COUNT(*) AS n FROM orders WHERE status = 'new' AND created_at < ?", Date.now() - 3 * 60000).n;
     if (waiting) add('orders', 'warning', { n: waiting, minutes: 3 });

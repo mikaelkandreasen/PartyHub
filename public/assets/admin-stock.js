@@ -1,0 +1,30 @@
+'use strict';
+
+// Stock tab: how much of each ingredient is left (in cl). Drinks made from the bar page or through orders take their
+// ingredients from it; at 0 the ingredient is marked out and the drinks that need it disappear from the menu.
+ADMIN.register('stock', 'tab.stock', async (box) => {
+  const { t, api, h, errorText } = PH;
+  const msg = h('p', { class: 'msg', role: 'status' });
+  const list = h('div', { style: 'overflow-x:auto' });
+  const filter = h('input', { type: 'search', placeholder: t('stock.filter'), 'aria-label': t('stock.filter'), oninput: () => draw() });
+  let items = [];
+  const cl = (ml) => (ml === null ? '' : String(Math.round(ml / 10 * 10) / 10));
+  const put = async (body) => { try { items = (await api('/api/inventory', { method: 'PUT', body })).items; msg.className = 'msg'; msg.textContent = ''; draw(); } catch (ex) { msg.className = 'msg error'; msg.textContent = errorText(ex); } };
+  const clInput = (value, label, onset) => h('input', { type: 'number', min: 0, step: 'any', inputmode: 'decimal', value, 'aria-label': label, style: 'width:6rem', onchange: (e) => { const v = e.target.value; if (v !== '') onset(Math.round(Number(v) * 10)); } });
+  function draw() {
+    const q = filter.value.trim().toLowerCase();
+    const rows = items.filter((i) => !q || i.key.includes(q));
+    list.replaceChildren(h('table', {},
+      h('thead', {}, h('tr', {}, ['stock.col_item', 'stock.col_left', 'stock.col_low', 'stock.col_add', 'stock.col_use'].map((k) => h('th', {}, t(k))), h('th', {}, ''))),
+      h('tbody', {}, rows.map((i) => h('tr', { class: i.out ? 'outrow' : '' },
+        h('td', {}, i.key, i.out ? h('span', { class: 'badge' }, ` ${t('stock.out')}`) : ''),
+        h('td', {}, clInput(cl(i.ml), `${i.key} – ${t('stock.col_left')}`, (ml) => put({ key: i.key, ml }))),
+        h('td', {}, i.tracked ? clInput(cl(i.lowMl), `${i.key} – ${t('stock.col_low')}`, (lowMl) => put({ key: i.key, lowMl })) : ''),
+        h('td', {}, i.tracked ? [70, 100].map((n) => h('button', { type: 'button', onclick: () => put({ key: i.key, add: n * 10 }) }, `+${n}`)) : ''),
+        h('td', { class: 'muted' }, t('stock.use', { n: i.drinks, cl: i.avgMl ? Math.round(i.avgMl / 10 * 10) / 10 : 0 })),
+        h('td', {}, i.tracked ? h('button', { type: 'button', onclick: () => put({ key: i.key, track: false }) }, t('stock.stop')) : ''))))));
+  }
+  box.replaceChildren(h('h2', {}, t('stock.title')), h('p', { class: 'muted' }, t('stock.intro')), msg, h('div', { class: 'row' }, filter), h('div', { class: 'card' }, list));
+  items = (await api('/api/inventory')).items;
+  draw();
+});

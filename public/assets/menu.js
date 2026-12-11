@@ -49,6 +49,7 @@
   document.body.append(checkout);
   function openCheckout() {
     const name = h('input', { maxlength: 30, autocomplete: 'given-name', value: mem.get('ph_guest_name') || '', 'aria-label': t('menu.your_name'), placeholder: t('menu.your_name') });
+    const note = h('input', { maxlength: 100, 'aria-label': t('menu.note'), placeholder: t('menu.note') });
     const table = data.ordering.requireTable ? h('select', { 'aria-label': t('menu.table') },
       h('option', { value: '' }, t('menu.pick_table')), data.ordering.tables.map((x) => h('option', { value: x }, x))) : null;
     table && mem.get('ph_guest_table') && data.ordering.tables.includes(mem.get('ph_guest_table')) && (table.value = mem.get('ph_guest_table'));
@@ -62,7 +63,7 @@
       if (table && !table.value) { err.textContent = t('menu.need_table'); table.focus(); return; }
       send.disabled = true;
       try {
-        const r = await api('/api/orders', { method: 'POST', body: { name: name.value, table: table ? table.value : '', items: [...cart].map(([id, qty]) => ({ id, qty })) }, redirectOn401: false });
+        const r = await api('/api/orders', { method: 'POST', body: { name: name.value, table: table ? table.value : '', note: note.value, items: [...cart].map(([id, qty]) => ({ id, qty })) }, redirectOn401: false });
         mem.set('ph_guest_name', name.value.trim()); table && mem.set('ph_guest_table', table.value);
         mem.set('ph_order', r.token);
         cart.clear(); document.querySelectorAll('.stepper output').forEach((o) => { o.textContent = '0'; }); updateCart();
@@ -75,7 +76,7 @@
       }
     } },
       h('h2', {}, t('menu.checkout')), h('ul', { class: 'sum' }, lines),
-      h('label', {}, t('menu.your_name')), name, table ? [h('label', {}, t('menu.table')), table] : '', err,
+      h('label', {}, t('menu.your_name')), name, table ? [h('label', {}, t('menu.table')), table] : '', h('label', {}, t('menu.note')), note, err,
       h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => checkout.close() }, t('common.cancel')), send)));
     checkout.showModal();
     (name.value ? (table || send) : name).focus();

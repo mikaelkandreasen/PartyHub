@@ -237,3 +237,7 @@ footer and on the About page. The first-start drinks are in `seed.json`.
 - **Statistics** include per-hour and per-bartender rates and a CSV export.
 - **Notifications:** Admin > Alarms can also send new-order/ready/login/startup messages to the webhook.
 - **Off-site backup:** `BACKUP_PUSH_URL=https://host/remote.php/dav/files/user/PartyHub` (+ `BACKUP_PUSH_USER`, `BACKUP_PUSH_PASS`) uploads each backup with HTTP PUT. The credentials live only in the environment.
+
+## Stock (0.8)
+
+*Admin > Lager* lists every ingredient found in the recipes. Type how many cl you have; from then on each made drink takes the cl written in its recipe lines. At 0 the ingredient is marked "out" and the drinks that need it are hidden from the bar and the guest menu. "Warn at" raises an alarm before that. Undoing a drink puts the cl back. Guests can leave a note on an order, and bartenders can claim orders.

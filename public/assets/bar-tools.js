@@ -148,10 +148,14 @@ window.BarTools = (() => {
       }
       return out;
     }
+    const claimBtn = (o) => h('button', { type: 'button', onclick: async () => { try { list = (await api(`/api/orders/${o.id}/claim`, { method: 'POST', body: {} })).orders; onChange(list); render(); } catch (ex) { await refresh(); if (ex.code === 'already_claimed') alert(t('error.already_claimed')); } } }, o.claimedBy ? t('orders.release') : t('orders.claim'));
     const card = (o) => h('div', { class: `ord st-${o.status}` },
         h('div', { class: 'top' }, h('strong', {}, `#${o.id} ${o.name}`), o.table ? h('span', { class: 'badge' }, o.table) : '', h('span', { class: 'muted' }, ago(o.createdAt)), h('span', { class: 'st' }, t(`orders.st_${o.status}`))),
         h('div', { class: 'lines' }, o.items.map((i) => h('div', {}, `${i.qty}× ${i.name}`))),
+        o.note ? h('div', { class: 'ordnote' }, `📝 ${o.note}`) : '',
+        o.claimedBy ? h('div', { class: 'muted' }, t('orders.claimed_by', { name: o.claimedBy })) : '',
         h('div', { class: 'btns' },
+          ['new', 'preparing'].includes(o.status) ? claimBtn(o) : '',
           o.status === 'new' ? [btn(t('orders.start'), o, 'preparing'), btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
           o.status === 'preparing' ? [btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
           o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : ''));

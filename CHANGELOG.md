@@ -4,6 +4,15 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.8.0
+
+Biggest gaps in the bar workflow first: stock, and who makes which order.
+
+- **Stock in cl (Admin > Lager).** Give an ingredient an amount and every drink made (from the bar page or a finished order) takes its cl from it; undo gives it back. At 0 the ingredient is marked out by itself, so the drinks that need it disappear from the menu; adding stock brings them back. Optional warning level per ingredient raises an alarm (and a webhook message) before it runs out. Ingredients without an amount are not counted, so nothing changes until you start entering amounts. Amounts come from the recipe lines ("5 cl hvid rom"); lines without cl/ml are not deducted. Draught beer keeps its own keg counter.
+- **Order notes:** guests can add a short note ("uden is"), shown on the bartender's order card.
+- **Claim an order:** "I'll take it" / "Release" on each order; starting an unclaimed order claims it; a second bartender is refused, the admin can take over. Claims are in the order history.
+- Migration 7 (`stock_levels`, `pours.used`, `orders.note`, `orders.claimed_by`); restore includes stock levels.
+
 ## 0.7.0
 
 Security and stability release ("Foundation"), based on an external review of 0.6.0.

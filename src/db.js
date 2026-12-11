@@ -199,6 +199,20 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE stock_levels (
+        key TEXT PRIMARY KEY,
+        ml REAL NOT NULL DEFAULT 0,
+        low_ml REAL NOT NULL DEFAULT 0,
+        updated INTEGER NOT NULL
+      );
+      ALTER TABLE pours ADD COLUMN used TEXT NOT NULL DEFAULT '';
+      ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT '';
+      ALTER TABLE orders ADD COLUMN claimed_by TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 function migrate(db, file) {

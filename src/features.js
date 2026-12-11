@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Sonos, SonosError, validHost } = require('./sonos');
-const { alcoholStats, stockKeys } = require('./ingredients');
+const { alcoholStats, stockKeys, parseIngredient } = require('./ingredients');
 const { registerMonitor } = require('./monitor');
 const { registerDisplay } = require('./display');
 const { registerSchedule } = require('./schedule');
@@ -252,7 +252,7 @@ function registerFeatures(ctx) {
   const orderLimiter = U.limiter(10, 10 * 60 * 1000);
   const orderReadLimiter = U.limiter(300, 60 * 1000);
   const OPEN = ['new', 'preparing', 'ready'];
-  const orderOut = (o) => ({ id: o.id, name: o.name, table: o.tbl, status: o.status, items: JSON.parse(o.items), createdAt: o.created_at, version: o.version, rejectReason: o.reject_reason || '' });
+  const orderOut = (o) => ({ id: o.id, name: o.name, table: o.tbl, status: o.status, items: JSON.parse(o.items), createdAt: o.created_at, version: o.version, rejectReason: o.reject_reason || '', note: o.note || '', claimedBy: o.claimed_by || '' });
   const orderEvent = (id, by, from, to, note = '') => run('INSERT INTO order_events (order_id, ts, who, from_status, to_status, note) VALUES (?,?,?,?,?,?)', id, Date.now(), by, from, to, note);
   const openCount = () => row(`SELECT COUNT(*) AS n FROM orders WHERE status IN ('new','preparing','ready')`).n;
 
@@ -280,12 +280,13 @@ function registerFeatures(ctx) {
       total += qty;
     }
     if (!items.length || total > 15) throw U.httpError(400, 'invalid_order');
+    const note = str(b.note, 100);
     const token = crypto.randomBytes(16).toString('hex');
     const now = Date.now();
     // the capacity check and the insert are one transaction
     const id = tx(() => {
       if (openCount() >= 100) throw U.httpError(503, 'too_many_orders');
-      const newId = run('INSERT INTO orders (token, name, tbl, status, items, event_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', token, name, tbl, 'new', JSON.stringify(items), evId, now, now).lastInsertRowid;
+      const newId = run('INSERT INTO orders (token, name, tbl, status, items, event_id, created_at, updated_at, note) VALUES (?,?,?,?,?,?,?,?,?)', token, name, tbl, 'new', JSON.stringify(items), evId, now, now, note).lastInsertRowid;
       orderEvent(Number(newId), 'guest', '', 'new');
       return newId;
     });
@@ -316,6 +317,17 @@ function registerFeatures(ctx) {
     const list = rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut);
     U.sendJson(res, 200, { orders: list });
   });
+  // "I'll make this one": first bartender wins; the same bartender again releases it; the admin can take over
+  route('POST', '/api/orders/:id/claim', BAR, async ({ req, res, params, admin }) => {
+    const o = row('SELECT * FROM orders WHERE id = ?', Number(params.id));
+    if (!o || !['new', 'preparing'].includes(o.status)) throw U.httpError(404, 'not_found');
+    const me = who(req);
+    if (o.claimed_by && o.claimed_by !== me && !admin) throw U.httpError(409, 'already_claimed');
+    const release = o.claimed_by === me;
+    run('UPDATE orders SET claimed_by = ? WHERE id = ?', release ? '' : me, o.id);
+    orderEvent(o.id, me, o.status, o.status, release ? 'released' : 'claimed');
+    U.sendJson(res, 200, { orders: rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut), counters: counters() });
+  });
   const NEXT = { new: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['done', 'preparing'] };
   route('PUT', '/api/orders/:id', BAR, async ({ req, res, params }) => {
     const o = row('SELECT * FROM orders WHERE id = ?', Number(params.id));
@@ -328,13 +340,13 @@ function registerFeatures(ctx) {
     const by = who(req);
     const reason = status === 'cancelled' ? str(body.reason, 80) : '';
     tx(() => {
-      run('UPDATE orders SET status = ?, updated_at = ?, bartender = ?, version = version + 1, reject_reason = ? WHERE id = ?', status, Date.now(), status === 'cancelled' || status === 'preparing' ? o.bartender : by, reason, o.id);
+      run('UPDATE orders SET status = ?, updated_at = ?, bartender = ?, version = version + 1, reject_reason = ?, claimed_by = ? WHERE id = ?', status, Date.now(), status === 'cancelled' || status === 'preparing' ? o.bartender : by, reason, status === 'preparing' && !o.claimed_by ? by : o.claimed_by, o.id);
       orderEvent(o.id, by, o.status, status, reason);
       // a finished order counts as made drinks, once
       if (status === 'ready' && !o.poured) {
         for (const it of JSON.parse(o.items)) {
           const d = row('SELECT id, name FROM drinks WHERE id = ?', it.id);
-          for (let i = 0; i < it.qty; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender) VALUES (?,?,?,?,?)', Date.now(), it.id, d ? d.name : it.name, o.event_id, by);
+          for (let i = 0; i < it.qty; i++) recordPour(it.id, d ? d.name : it.name, o.event_id, by);
         }
         run('UPDATE orders SET poured = 1 WHERE id = ?', o.id);
       }
@@ -344,6 +356,70 @@ function registerFeatures(ctx) {
   });
   // the history of one order: who changed it, when, from what to what
   route('GET', '/api/orders/:id/history', ADMIN, ({ res, params }) => U.sendJson(res, 200, { events: rows('SELECT ts, who, from_status AS "from", to_status AS "to", note FROM order_events WHERE order_id = ? ORDER BY id', Number(params.id)) }));
+
+  // ------------------------------------------------------------ inventory: millilitres per ingredient, deducted when a drink is made
+  // Only ingredients the admin has given a quantity are tracked. At 0 the ingredient is marked "out" by itself, which hides
+  // the drinks that need it; adding stock marks it "in" again.
+  const syncOut = (key, ml) => { if (ml > 0) run('DELETE FROM stock_out WHERE key = ?', key); else run('INSERT INTO stock_out (key, since) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', key, Date.now()); };
+  function usageOf(drinkId) {
+    const d = row('SELECT ingredients FROM drinks WHERE id = ?', drinkId);
+    const use = {};
+    if (d) for (const p of JSON.parse(d.ingredients).map(parseIngredient)) if (!p.basic && p.ml) use[p.key] = (use[p.key] || 0) + p.ml;
+    return use;
+  }
+  // records one made drink and takes its ingredients from the tracked stock; returns the pour's id
+  function recordPour(drinkId, drinkName, eventId, by) {
+    const used = {};
+    for (const [key, ml] of Object.entries(usageOf(drinkId))) {
+      const lv = row('SELECT ml FROM stock_levels WHERE key = ?', key);
+      if (!lv) continue;
+      const left = Math.max(0, lv.ml - ml);
+      run('UPDATE stock_levels SET ml = ?, updated = ? WHERE key = ?', left, Date.now(), key);
+      if (left <= 0) syncOut(key, 0);
+      used[key] = ml;
+    }
+    return run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender, used) VALUES (?,?,?,?,?,?)', Date.now(), drinkId, drinkName, eventId, by, JSON.stringify(used)).lastInsertRowid;
+  }
+  function returnStock(used) {
+    let u = {}; try { u = JSON.parse(used || '{}'); } catch { /* none */ }
+    for (const [key, ml] of Object.entries(u)) {
+      const lv = row('SELECT ml FROM stock_levels WHERE key = ?', key);
+      if (!lv) continue;
+      run('UPDATE stock_levels SET ml = ?, updated = ? WHERE key = ?', lv.ml + ml, Date.now(), key);
+      syncOut(key, lv.ml + ml);
+    }
+  }
+  const inventoryList = () => {
+    const out = outKeys();
+    const lv = new Map(rows('SELECT * FROM stock_levels').map((r) => [r.key, r]));
+    const uses = new Map();
+    for (const d of listDrinks(true)) for (const p of d.ingredients.map(parseIngredient)) if (!p.basic) { const u = uses.get(p.key) || { n: 0, ml: 0 }; u.n++; u.ml += p.ml || 0; uses.set(p.key, u); }
+    const keys = new Set([...lv.keys(), ...uses.keys(), ...out]);
+    return [...keys].sort((a, b) => a.localeCompare(b, 'da')).map((key) => {
+      const l = lv.get(key); const u = uses.get(key);
+      return { key, tracked: !!l, ml: l ? Math.round(l.ml) : null, lowMl: l ? Math.round(l.low_ml) : 0, out: out.has(key), drinks: u ? u.n : 0, avgMl: u && u.n ? Math.round(u.ml / u.n) : 0 };
+    });
+  };
+  route('GET', '/api/inventory', BAR, ({ res }) => U.sendJson(res, 200, { items: inventoryList() }));
+  // set ml (absolute) or add ml (restock), set the warning level, or stop tracking
+  route('PUT', '/api/inventory', ADMIN, async ({ req, res, ip, admin }) => {
+    const b = await U.readJson(req);
+    const key = str(b.key, 80).toLowerCase();
+    if (!key) throw U.httpError(400, 'invalid_name');
+    tx(() => {
+      if (b.track === false) { run('DELETE FROM stock_levels WHERE key = ?', key); return; }
+      const cur = row('SELECT * FROM stock_levels WHERE key = ?', key);
+      let ml = cur ? cur.ml : 0;
+      if (b.ml !== undefined) ml = num(b.ml, 0, 1000000, 0);
+      if (b.add !== undefined) ml += num(b.add, -1000000, 1000000, 0);
+      ml = Math.max(0, ml);
+      const low = b.lowMl !== undefined ? num(b.lowMl, 0, 1000000, 0) : (cur ? cur.low_ml : 0);
+      run('INSERT INTO stock_levels (key, ml, low_ml, updated) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET ml = excluded.ml, low_ml = excluded.low_ml, updated = excluded.updated', key, ml, low, Date.now());
+      syncOut(key, ml);
+    });
+    audit(db, actor(admin), ip, 'inventory_set', { key, ml: b.ml, add: b.add, lowMl: b.lowMl, track: b.track });
+    U.sendJson(res, 200, { items: inventoryList() });
+  });
 
   // ------------------------------------------------------------ stock ("what can I make?")
   const outKeys = () => new Set(rows('SELECT key FROM stock_out').map((r) => r.key));
@@ -375,7 +451,7 @@ function registerFeatures(ctx) {
     const d = row('SELECT id, name FROM drinks WHERE id = ?', String(b.drinkId || ''));
     if (!d) throw U.httpError(404, 'not_found');
     const n = Math.round(num(b.count, 1, 50, 1));
-    for (let i = 0; i < n; i++) run('INSERT INTO pours (ts, drink_id, drink_name, event_id, bartender) VALUES (?,?,?,?,?)', Date.now(), d.id, d.name, activeEventId(), who(req));
+    tx(() => { for (let i = 0; i < n; i++) recordPour(d.id, d.name, activeEventId(), who(req)); });
     U.sendJson(res, 200, counters());
   });
   // A bartender can undo only their own latest drink; an admin can undo anybody's. Every correction is kept with the reason.
@@ -388,6 +464,7 @@ function registerFeatures(ctx) {
     if (!last) throw U.httpError(404, 'nothing_to_undo');
     tx(() => {
       run('INSERT INTO pour_corrections (ts, who, drink_id, drink_name, pour_ts, pour_by, reason) VALUES (?,?,?,?,?,?,?)', Date.now(), me, last.drink_id, last.drink_name, last.ts, last.bartender || '', str(body && body.reason, 80));
+      returnStock(last.used);
       run('DELETE FROM pours WHERE id = ?', last.id);
     });
     audit(db, actor(admin), ip, 'pour_undone', { drink: last.drink_name, by: last.bartender || '', correctedBy: me });
@@ -789,7 +866,7 @@ function registerFeatures(ctx) {
   // Restore: copy the data tables from a chosen database copy into the live database in one transaction.
   // The sign-in secrets (password two-factor), the audit log and the login history stay as they are now, so a restore cannot lock you out.
   // A copy from an older version works (columns that did not exist yet get their defaults); a copy from a newer version is refused.
-  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders', 'schedule'];
+  const RESTORE_TABLES = ['drink_images', 'drinks', 'links', 'events', 'pours', 'kegs', 'scenes', 'stock_out', 'orders', 'tables_list', 'bartenders', 'schedule', 'stock_levels'];
   const q = (id) => `"${String(id).replace(/"/g, '""')}"`;
   route('POST', '/api/backups/:name/restore', ADMIN, async ({ req, res, params, ip }) => {
     if (!BACKUP_RE.test(params.name) && !SAFETY_RE.test(params.name)) throw U.httpError(404, 'not_found');
