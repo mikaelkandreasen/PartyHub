@@ -125,6 +125,14 @@ window.BarTools = (() => {
 
   // ---------------------------------------------------------------- guest orders
   const ago = (ts) => { const m = Math.max(0, Math.round((Date.now() - ts) / 60000)); return m < 1 ? t('orders.now') : t('orders.min_ago', { n: m }); };
+  // a small ticket that prints well on a receipt printer (80 mm) or a normal one
+  function printTicket(o) {
+    const w = window.open('', '_blank', 'width=360,height=520');
+    if (!w) return;
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>#${o.id}</title><style>body{font:16px/1.35 system-ui,sans-serif;margin:8px;width:72mm}h1{font-size:22px;margin:0 0 4px}.q{font-size:20px;font-weight:700}.n{border:1px dashed #000;padding:4px;margin-top:8px}</style><h1>#${o.id} ${esc(o.name)}${o.table ? ` · ${esc(o.table)}` : ''}</h1>${o.items.map((i) => `<div class="q">${i.qty}× ${esc(i.name)}</div>`).join('')}${o.note ? `<div class="n">${esc(o.note)}</div>` : ''}<div>${new Date(o.createdAt).toLocaleTimeString()}</div>`);
+    w.document.close(); w.focus(); setTimeout(() => { w.print(); w.close(); }, 250);
+  }
   async function openOrders(initial, onChange) {
     const box = h('div', {});
     let timer = null;
@@ -158,11 +166,21 @@ window.BarTools = (() => {
           ['new', 'preparing'].includes(o.status) ? claimBtn(o) : '',
           o.status === 'new' ? [btn(t('orders.start'), o, 'preparing'), btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
           o.status === 'preparing' ? [btn(t('orders.ready'), o, 'ready', true), btn(t('orders.cancel'), o, 'cancelled')] : '',
-          o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : ''));
-    function render() { box.replaceChildren(...(list.length ? grouped() : [h('p', { class: 'muted' }, t('orders.none'))])); }
+          o.status === 'ready' ? [btn(t('orders.delivered'), o, 'done', true), btn(t('orders.back'), o, 'preparing')] : '',
+          h('button', { type: 'button', onclick: () => printTicket(o) }, `🖨 ${t('orders.print')}`)));
+    // "only mine": the orders I have taken plus the ones nobody has taken yet
+    let mine = false;
+    const mineBox = h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (e) => { mine = e.target.checked; render(); } }), h('span', {}, t('orders.only_mine')));
+    function render() {
+      const shown = mine ? list.filter((o) => !o.claimedBy || o.claimedBy === BarTools.me) : list;
+      const all = list; list = shown;
+      const nodes = shown.length ? grouped() : [h('p', { class: 'muted' }, t('orders.none'))];
+      list = all;
+      box.replaceChildren(...nodes);
+    }
     async function refresh() { try { list = (await api('/api/orders')).orders; onChange(list); render(); } catch { /* the badge keeps the last value */ } }
     render();
-    toolDialog('orders.title', [h('p', { class: 'muted' }, t('orders.hint')), box], () => clearInterval(timer));
+    toolDialog('orders.title', [h('p', { class: 'muted' }, t('orders.hint')), mineBox, box], () => clearInterval(timer));
     timer = setInterval(refresh, 5000);
     refresh();
   }

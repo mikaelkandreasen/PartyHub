@@ -4,6 +4,12 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.9.0
+
+- **Shopping list (Admin > Lager):** what is out or below its warning level, and what a chosen event (or all events) used, with a copy button.
+- **Print ticket** on every order (fits an 80 mm receipt printer or a normal printer).
+- **"Only mine"** filter in the orders dialog: the orders you took plus the ones nobody has taken.
+
 ## 0.8.0
 
 Biggest gaps in the bar workflow first: stock, and who makes which order.

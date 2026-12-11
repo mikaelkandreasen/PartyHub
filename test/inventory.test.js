@@ -85,3 +85,13 @@ test('order notes and claiming', async () => {
   await s.call('PUT', `/api/orders/${o2.id}`, { status: 'ready' }, bo);
   assert.equal((await item()).ml, 1000 - ml);
 });
+
+test('shopping list: low and out ingredients, and usage per event', async () => {
+  await s.call('PUT', '/api/inventory', { key, ml: 0 }, admin);
+  const d = (await s.call('GET', '/api/shopping?event=all', undefined, admin)).json;
+  assert.ok(d.low.some((l) => l.key === key && l.ml === 0));
+  assert.ok(d.usage.some((u) => u.key === key && u.usedMl > 0));
+  assert.equal((await s.call('GET', '/api/shopping', undefined, bar)).status, 401);
+  const none = (await s.call('GET', '/api/shopping?event=99999', undefined, admin)).json;
+  assert.deepEqual(none.usage, []);
+});

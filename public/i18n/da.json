@@ -604,5 +604,17 @@
   "stock.use": "{n} drinks, ca. {cl} cl pr. drink",
   "stock.out": "Tom",
   "stock.stop": "Stop optælling",
-  "alerts.stock": "Lager"
+  "alerts.stock": "Lager",
+  "orders.only_mine": "Kun mine (og ikke-tagne)",
+  "orders.print": "Print bon",
+  "stock.shop": "Indkøbsliste",
+  "stock.shop_hint": "Det der er tomt eller ved at løbe tør, og hvad det valgte event brugte, så du kan fylde op til næste gang.",
+  "stock.shop_for": "Forbrug for",
+  "stock.all_events": "Alle events",
+  "stock.used": "brugt",
+  "stock.left_cl": "{cl} tilbage",
+  "stock.copy": "Kopiér liste",
+  "stock.copied": "Listen er kopieret.",
+  "stock.shop_none": "Intet er tomt eller lavt.",
+  "stock.usage": "Forbrug"
 }

@@ -401,6 +401,21 @@ function registerFeatures(ctx) {
     });
   };
   route('GET', '/api/inventory', BAR, ({ res }) => U.sendJson(res, 200, { items: inventoryList() }));
+  // Shopping list: what is out or below its warning level, plus how much each ingredient was used (per event or in total),
+  // so the next event can be stocked from the last one.
+  route('GET', '/api/shopping', ADMIN, ({ res, query }) => {
+    const ev = query.get('event');
+    const where = ev && ev !== 'all' ? 'WHERE event_id = ? AND used != \'\'' : 'WHERE used != \'\'';
+    const used = {};
+    for (const p of rows(`SELECT used FROM pours ${where}`, ...(ev && ev !== 'all' ? [Number(ev)] : []))) {
+      let u = {}; try { u = JSON.parse(p.used); } catch { /* skip */ }
+      for (const [k, ml] of Object.entries(u)) used[k] = (used[k] || 0) + ml;
+    }
+    const levels = new Map(rows('SELECT * FROM stock_levels').map((r) => [r.key, r]));
+    const low = [...levels.values()].filter((l) => l.ml <= 0 || (l.low_ml > 0 && l.ml <= l.low_ml)).map((l) => ({ key: l.key, ml: Math.round(l.ml), lowMl: Math.round(l.low_ml), usedMl: Math.round(used[l.key] || 0) }));
+    const usage = Object.entries(used).map(([key, ml]) => ({ key, usedMl: Math.round(ml), leftMl: levels.has(key) ? Math.round(levels.get(key).ml) : null })).sort((a, b) => b.usedMl - a.usedMl);
+    U.sendJson(res, 200, { low, usage });
+  });
   // set ml (absolute) or add ml (restock), set the warning level, or stop tracking
   route('PUT', '/api/inventory', ADMIN, async ({ req, res, ip, admin }) => {
     const b = await U.readJson(req);

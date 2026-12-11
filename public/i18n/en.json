@@ -604,5 +604,17 @@
   "stock.use": "{n} drinks, about {cl} cl each",
   "stock.out": "Out",
   "stock.stop": "Stop counting",
-  "alerts.stock": "Stock"
+  "alerts.stock": "Stock",
+  "orders.only_mine": "Only mine (and not yet taken)",
+  "orders.print": "Print ticket",
+  "stock.shop": "Shopping list",
+  "stock.shop_hint": "What is out or running low, and what the chosen event used, so you can restock for next time.",
+  "stock.shop_for": "Usage for",
+  "stock.all_events": "All events",
+  "stock.used": "used",
+  "stock.left_cl": "{cl} left",
+  "stock.copy": "Copy list",
+  "stock.copied": "List copied.",
+  "stock.shop_none": "Nothing is out or low.",
+  "stock.usage": "Usage"
 }

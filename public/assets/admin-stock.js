@@ -24,7 +24,21 @@ ADMIN.register('stock', 'tab.stock', async (box) => {
         h('td', { class: 'muted' }, t('stock.use', { n: i.drinks, cl: i.avgMl ? Math.round(i.avgMl / 10 * 10) / 10 : 0 })),
         h('td', {}, i.tracked ? h('button', { type: 'button', onclick: () => put({ key: i.key, track: false }) }, t('stock.stop')) : ''))))));
   }
-  box.replaceChildren(h('h2', {}, t('stock.title')), h('p', { class: 'muted' }, t('stock.intro')), msg, h('div', { class: 'row' }, filter), h('div', { class: 'card' }, list));
+  // shopping list: what is out or low, and what the chosen event used
+  const shop = h('div', {});
+  const evSel = h('select', { 'aria-label': t('stock.shop_for'), onchange: () => loadShop() });
+  const fmt = (ml) => `${Math.round(ml / 10 * 10) / 10} cl`;
+  async function loadShop() {
+    const d = await api(`/api/shopping?event=${encodeURIComponent(evSel.value)}`);
+    const text = d.low.map((l) => `${l.key}: ${l.ml <= 0 ? t('stock.out') : fmt(l.ml)}${l.usedMl ? ` (${t('stock.used')} ${fmt(l.usedMl)})` : ''}`).join('\n');
+    shop.replaceChildren(
+      d.low.length ? [h('ul', {}, d.low.map((l) => h('li', {}, h('strong', {}, l.key), ` – ${l.ml <= 0 ? t('stock.out') : t('stock.left_cl', { cl: fmt(l.ml) })}`, l.usedMl ? ` · ${t('stock.used')} ${fmt(l.usedMl)}` : ''))),
+        h('button', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); msg.className = 'msg ok'; msg.textContent = t('stock.copied'); } catch { msg.className = 'msg error'; msg.textContent = text; } } }, t('stock.copy'))] : h('p', { class: 'muted' }, t('stock.shop_none')),
+      d.usage.length ? [h('h4', {}, t('stock.usage')), h('table', {}, h('tbody', {}, d.usage.map((u) => h('tr', {}, h('td', {}, u.key), h('td', {}, fmt(u.usedMl)), h('td', { class: 'muted' }, u.leftMl === null ? '' : t('stock.left_cl', { cl: fmt(u.leftMl) }))))))] : '');
+  }
+  box.replaceChildren(h('h2', {}, t('stock.title')), h('p', { class: 'muted' }, t('stock.intro')), msg, h('div', { class: 'row' }, filter), h('div', { class: 'card' }, list),
+    h('div', { class: 'card' }, h('h3', {}, t('stock.shop')), h('p', { class: 'muted' }, t('stock.shop_hint')), evSel, shop));
+  try { const evs = (await api('/api/events')).events || []; evSel.replaceChildren(h('option', { value: 'all' }, t('stock.all_events')), ...evs.map((e) => h('option', { value: e.id }, e.name))); await loadShop(); } catch { /* shown empty */ }
   items = (await api('/api/inventory')).items;
   draw();
 });

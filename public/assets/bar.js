@@ -216,7 +216,7 @@
       const fresh = await api('/api/bar', { redirectOn401: false });
       if (!data) cat = fresh.event && fresh.event.drinkIds.length ? '__event' : '';
       data = fresh;
-      whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
+      BarTools.me = fresh.bartender || ''; whoChip.textContent = `👤 ${fresh.bartender || ''}`; whoChip.hidden = !fresh.bartender;
       offline = false; offlineBar.hidden = true;
       renderAll();
     } catch (ex) {
