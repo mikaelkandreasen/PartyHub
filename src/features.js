@@ -251,6 +251,7 @@ function registerFeatures(ctx) {
     if (!name || !text) throw U.httpError(400, 'invalid_name');
     if (row(`SELECT COUNT(*) AS n FROM song_requests WHERE status = 'new'`).n >= 50) throw U.httpError(503, 'too_many_orders');
     run('INSERT INTO song_requests (ts, name, text) VALUES (?,?,?)', Date.now(), name, text);
+    publish('requests');
     requestLimiter.record(ip);
     U.sendJson(res, 201, { ok: true });
   });
@@ -268,6 +269,7 @@ function registerFeatures(ctx) {
     const r = row('SELECT id FROM song_requests WHERE id = ?', Number(params.id));
     if (!r) throw U.httpError(404, 'not_found');
     run('UPDATE song_requests SET status = ?, by = ? WHERE id = ?', status, who(req), r.id);
+    publish('requests');
     U.sendJson(res, 200, { enabled: requestsOn(), requests: recentRequests() });
   });
 
@@ -327,6 +329,7 @@ function registerFeatures(ctx) {
       return newId;
     });
     orderLimiter.record(ip);
+    publish('orders');
     notifyEvent('new_order', { name, n: total });
     U.sendJson(res, 201, { token, id: Number(id), status: 'new' });
   });
@@ -341,6 +344,7 @@ function registerFeatures(ctx) {
     U.sendJson(res, 200, { ...orderOut(o), ahead });
   });
   route('POST', '/api/orders/:token/cancel', PUBLIC, ({ res, params, ip }) => {
+    publish('orders');
     if (orderReadLimiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     orderReadLimiter.record(ip);
     const o = row('SELECT * FROM orders WHERE token = ?', params.token);
@@ -362,6 +366,7 @@ function registerFeatures(ctx) {
     const release = o.claimed_by === me;
     run('UPDATE orders SET claimed_by = ? WHERE id = ?', release ? '' : me, o.id);
     orderEvent(o.id, me, o.status, o.status, release ? 'released' : 'claimed');
+    publish('orders');
     U.sendJson(res, 200, { orders: rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut), counters: counters() });
   });
   const NEXT = { new: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['done', 'preparing'] };
@@ -387,11 +392,26 @@ function registerFeatures(ctx) {
         run('UPDATE orders SET poured = 1 WHERE id = ?', o.id);
       }
     });
+    publish('orders');
     if (status === 'ready') notifyEvent('order_ready', { name: o.name });
     U.sendJson(res, 200, { orders: rows(`SELECT * FROM orders WHERE status IN ('new','preparing','ready') ORDER BY id`).map(orderOut), counters: counters() });
   });
   // the history of one order: who changed it, when, from what to what
   route('GET', '/api/orders/:id/history', ADMIN, ({ res, params }) => U.sendJson(res, 200, { events: rows('SELECT ts, who, from_status AS "from", to_status AS "to", note FROM order_events WHERE order_id = ? ORDER BY id', Number(params.id)) }));
+
+  // ------------------------------------------------------------ live updates: a stream that tells the open screens "something changed"
+  // (the screens then fetch what they need, and still poll slowly as a fallback)
+  const streams = new Set();
+  const publish = (topic) => { for (const r of streams) { try { r.write(`event: change\ndata: ${topic}\n\n`); } catch { streams.delete(r); } } };
+  const openStream = (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    if (streams.size >= 40) { res.end(); return; }
+    streams.add(res);
+    req.on('close', () => streams.delete(res));
+  };
+  const beat = setInterval(() => { for (const r of streams) { try { r.write(': beat\n\n'); } catch { streams.delete(r); } } }, 25000);
+  route('GET', '/api/stream', BAR, ({ req, res }) => openStream(req, res));
 
   // ------------------------------------------------------------ inventory: millilitres per ingredient, deducted when a drink is made
   // Only ingredients the admin has given a quantity are tracked. At 0 the ingredient is marked "out" by itself, which hides
@@ -450,7 +470,8 @@ function registerFeatures(ctx) {
     const levels = new Map(rows('SELECT * FROM stock_levels').map((r) => [r.key, r]));
     const low = [...levels.values()].filter((l) => l.ml <= 0 || (l.low_ml > 0 && l.ml <= l.low_ml)).map((l) => ({ key: l.key, ml: Math.round(l.ml), lowMl: Math.round(l.low_ml), usedMl: Math.round(used[l.key] || 0) }));
     const usage = Object.entries(used).map(([key, ml]) => ({ key, usedMl: Math.round(ml), leftMl: levels.has(key) ? Math.round(levels.get(key).ml) : null })).sort((a, b) => b.usedMl - a.usedMl);
-    U.sendJson(res, 200, { low, usage });
+    const kegs = rows('SELECT * FROM kegs WHERE active = 1').map(kegOut).filter((k) => k.glassesTotal && k.glassesLeft / k.glassesTotal <= 0.1).map((k) => ({ name: k.name, glassesLeft: k.glassesLeft }));
+    U.sendJson(res, 200, { low, usage, kegs });
   });
   // set ml (absolute) or add ml (restock), set the warning level, or stop tracking
   route('PUT', '/api/inventory', ADMIN, async ({ req, res, ip, admin }) => {
@@ -986,11 +1007,11 @@ function registerFeatures(ctx) {
 
   const display = registerDisplay({
     route, ADMIN, PUBLIC, db, row, rows, run, setting, setSetting, audit, U, cfg, str, sonosOf, activeEventId, barIdOf,
-    menuUrl: baseUrl, agenda: () => schedule.agenda(),
+    menuUrl: baseUrl, agenda: () => schedule.agenda(), openStream,
     approvedRequests: () => rows(`SELECT name, text FROM song_requests WHERE status = 'approved' AND ts > ? ORDER BY id LIMIT 8`, Date.now() - 6 * 3600 * 1000),
   });
 
-  return { stop() { clearInterval(backupTimer); automation.stop(); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
+  return { stop() { clearInterval(backupTimer); clearInterval(beat); for (const r of streams) { try { r.end(); } catch { /* gone */ } } streams.clear(); automation.stop(); cocktails.stop(); monitor.stop(); display.stop(); }, activeEventId, counters, lastBackupAt };
 }
 
 module.exports = { registerFeatures };

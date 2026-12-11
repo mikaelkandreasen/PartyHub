@@ -5,6 +5,9 @@ Ideas from the 0.6.0 review that are **not** built yet, in the order they are pl
 ## Done in 0.8
 - Stock per ingredient in cl with automatic deduction, auto "out" and low-stock alarms; order notes; claim an order.
 
+## Done in 0.12
+- Live updates (SSE), display profiles, kegs on the shopping list.
+
 ## Done in 0.11
 - Offline queue for pours on the bar page; Home Assistant webhook.
 
@@ -15,12 +18,10 @@ Ideas from the 0.6.0 review that are **not** built yet, in the order they are pl
 - Kegs in the same stock list; stock per event.
 
 ## 0.10 - Party experience
-- Several scheduled events with their own menu, prices and display profile.
+- Several scheduled events with their own menu and prices.
 - Guest module: guest list, dietary notes.
-- Display profiles (bar TV, entrance TV) with different widgets.
 
 ## 1.0 - Platform
-- Server-sent events/WebSockets instead of polling.
 - Roles (RBAC): owner, manager, bartender, read-only.
 - Full dashboard.
 

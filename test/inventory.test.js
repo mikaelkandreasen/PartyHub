@@ -94,6 +94,7 @@ test('shopping list: low and out ingredients, and usage per event', async () => 
   assert.equal((await s.call('GET', '/api/shopping', undefined, bar)).status, 401);
   const none = (await s.call('GET', '/api/shopping?event=99999', undefined, admin)).json;
   assert.deepEqual(none.usage, []);
+  assert.ok(Array.isArray(none.kegs));
 });
 
 test('a drink saved offline arrives later with its own time, and a retry is not counted twice', async () => {

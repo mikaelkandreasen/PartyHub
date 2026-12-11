@@ -651,5 +651,12 @@
   "auto.ev_info_end": "Information slutter",
   "auto.ev_order_new": "Ny bestilling",
   "auto.ev_order_ready": "Bestilling klar",
-  "auto.ev_started": "PartyHub starter"
+  "auto.ev_started": "PartyHub starter",
+  "display.profiles": "Flere skærme",
+  "display.profiles_hint": "Giv hver skærm sit eget udvalg, fx en ved indgangen med kun QR-kode og sangønsker og en ved baren med top 10 og ventende drinks. Hver skærm får sit eget link.",
+  "display.prof_name": "Navn på skærmen",
+  "display.prof_new": "Ny skærm",
+  "display.prof_add": "Tilføj skærm",
+  "display.prof_save_first": "Gem for at få linket.",
+  "stock.kegs_left": "{n} glas tilbage"
 }

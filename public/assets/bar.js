@@ -267,7 +267,9 @@
   loadStatus();
   setInterval(() => load(false), 60000);
   setInterval(loadStatus, 30000);
-  setInterval(pollOrders, 8000);
+  setInterval(pollOrders, 20000);
+  // instant updates: the server says when orders change; polling stays as a slow fallback
+  try { const es = new EventSource('/api/stream'); es.addEventListener('change', (e) => { if (e.data === 'orders') pollOrders(); }); } catch { /* polling only */ }
 
   // ---- keep the screen awake while the bar is open
   let wake = null;

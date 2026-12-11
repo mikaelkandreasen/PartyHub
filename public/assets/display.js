@@ -5,6 +5,7 @@
   const { t, h } = PH;
   await PH.initI18n();
   const k = new URLSearchParams(location.search).get('k') || '';
+  const prof = new URLSearchParams(location.search).get('p') || '';
   const head = document.getElementById('dhead');
   const main = document.getElementById('dmain');
   const ready = document.getElementById('dready');
@@ -94,7 +95,7 @@
   async function tick() {
     let d;
     try {
-      const r = await fetch(`/api/display${k ? `?k=${encodeURIComponent(k)}` : ''}`, { cache: 'no-store' });
+      const r = await fetch(`/api/display${k ? `?k=${encodeURIComponent(k)}${prof ? `&p=${encodeURIComponent(prof)}` : ''}` : ''}`, { cache: 'no-store' });
       if (r.status === 401) { main.replaceChildren(h('p', { class: 'dwarn big' }, t('display.bad_link'))); return; }
       if (!r.ok) throw new Error('feed');
       d = await r.json();
@@ -130,5 +131,6 @@
     } else ready.hidden = true;
   }
   await tick();
-  setInterval(tick, 5000);
+  setInterval(tick, 10000);
+  try { let t0 = 0; const es = new EventSource(`/api/display/stream?k=${encodeURIComponent(k)}`); es.addEventListener('change', () => { if (Date.now() - t0 > 800) { t0 = Date.now(); tick(); } }); } catch { /* polling only */ }
 })();

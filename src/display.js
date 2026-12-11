@@ -29,6 +29,10 @@ function registerDisplay(ctx) {
   const NAMES = ['full', 'initial', 'number'];
   const namesMode = () => (NAMES.includes(setting('display_names')) ? setting('display_names') : 'full');
   const shown = (name, tbl, id) => { const m = namesMode(); return m === 'number' ? { name: `#${id}`, table: '' } : m === 'initial' ? { name: `${[...String(name)][0] || ''}.`, table: tbl } : { name, table: tbl }; };
+  // display profiles: another screen (entrance, bar TV, ...) with its own set of widgets, opened with &p=<id>
+  const MAX_PROFILES = 6;
+  const profiles = () => { try { const p = JSON.parse(setting('display_profiles') || '[]'); return Array.isArray(p) ? p : []; } catch { return []; } };
+  const widgetsFor = (id) => { const p = profiles().find((x) => x.id === id); return p ? Object.fromEntries(WIDGETS.map((k) => [k, p.widgets[k] !== false])) : widgets(); };
   const widgets = () => { let w = {}; try { w = JSON.parse(setting('display_widgets') || '{}'); } catch { /* defaults */ } return Object.fromEntries(WIDGETS.map((k) => [k, w[k] !== false])); };
 
   // ---- Karaoke Eternal
@@ -79,11 +83,16 @@ function registerDisplay(ctx) {
 
   const authorized = (req, query, admin, bar) => admin || bar || tokenOk(query.get('k'));
   route('GET', '/display', { auth: 'none', page: 'display.html' }, null);
+  route('GET', '/api/display/stream', PUBLIC, ({ req, res, query, admin, ip }) => {
+    if (limiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
+    if (!authorized(req, query, admin, ctx.barIdOf(req) !== null)) throw U.httpError(401, 'unauthorized');
+    ctx.openStream(req, res);
+  });
   route('GET', '/api/display', PUBLIC, async ({ req, res, query, admin, ip }) => {
     if (limiter.blocked(ip)) throw U.httpError(429, 'too_many_attempts');
     limiter.record(ip);
     if (!authorized(req, query, admin, ctx.barIdOf(req) !== null)) throw U.httpError(401, 'unauthorized');
-    const w = widgets();
+    const w = widgetsFor(query.get('p') || '');
     const ev = activeEventId();
     const [m, p] = await Promise.all([w.music ? music() : null, w.photos ? photos() : null]);
     const ready = w.ready ? rows("SELECT id, name, tbl FROM orders WHERE status = 'ready' ORDER BY updated_at LIMIT 12").map((o) => ({ id: o.id, ...shown(o.name, o.tbl, o.id) })) : [];
@@ -118,6 +127,7 @@ function registerDisplay(ctx) {
   const configOut = (req) => ({
     path: `/display?k=${token()}`, url: `${menuUrl(req)}/display?k=${token()}`,
     widgets: widgets(), names: namesMode(),
+    profiles: profiles().map((p) => ({ id: p.id, name: p.name, widgets: Object.fromEntries(WIDGETS.map((k) => [k, p.widgets[k] !== false])), path: `/display?k=${token()}&p=${p.id}`, url: `${menuUrl(req)}/display?k=${token()}&p=${p.id}` })),
     ke: { url: setting('ke_url') || '', user: setting('ke_user') || '', passSet: !!setting('ke_pass'), room: Number(setting('ke_room') || 0), status: ke.snapshot(1) },
     photobooth: { feed: setting('photobooth_feed') || '' },
   });
@@ -127,6 +137,20 @@ function registerDisplay(ctx) {
     const urlOk = (v) => !v || /^https?:\/\/[^\s]+$/i.test(v);
     if (b.names !== undefined) { if (!NAMES.includes(b.names)) throw U.httpError(400, 'invalid_names'); setSetting('display_names', b.names); }
     if (b.widgets && typeof b.widgets === 'object') setSetting('display_widgets', JSON.stringify(Object.fromEntries(WIDGETS.map((k) => [k, b.widgets[k] !== false]))));
+    if (Array.isArray(b.profiles)) {
+      if (b.profiles.length > MAX_PROFILES) throw U.httpError(400, 'too_many');
+      const used = new Set();
+      const list = b.profiles.map((p) => {
+        const name = str(p && p.name, 30);
+        if (!name) throw U.httpError(400, 'invalid_name');
+        let id = /^[a-z0-9-]{1,20}$/.test(String(p.id || '')) ? String(p.id) : (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'skaerm');
+        while (used.has(id)) id = `${id.slice(0, 17)}-${used.size + 1}`;
+        used.add(id);
+        const wd = p.widgets && typeof p.widgets === 'object' ? p.widgets : {};
+        return { id, name, widgets: Object.fromEntries(WIDGETS.map((k) => [k, wd[k] !== false])) };
+      });
+      setSetting('display_profiles', JSON.stringify(list));
+    }
     if (b.ke) {
       const keUrl = str(b.ke.url, 200).replace(/\/+$/, '');
       if (!urlOk(keUrl)) throw U.httpError(400, 'invalid_url');

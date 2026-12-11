@@ -4,6 +4,12 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.12.0
+
+- **Live updates:** the bar page and the display now get a push (server-sent events) when an order is placed, changed or claimed, or a song is requested, so new orders show within a fraction of a second instead of after up to 8 seconds. Polling stays as a slower fallback, so nothing breaks if the stream is cut (Cloudflare Tunnel supports it).
+- **More screens (Admin > Display):** up to six display profiles, each with its own widgets and its own link (`&p=<id>`), e.g. entrance vs. bar. The Song requests widget is now in the list.
+- **Shopping list** also shows draught-beer kegs that are nearly empty.
+
 ## 0.11.0
 
 - **Works through Wi-Fi drop-outs (bar page):** a drink marked as made while the connection is down is kept on the device (⏳ counter in the top bar), counted straight away on the screen, and sent when the network is back, with its real time and a one-time key so a retry never counts twice. Needs the bar page to be open already; it does not load offline. Migration 9.

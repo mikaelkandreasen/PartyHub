@@ -126,3 +126,22 @@ test('widgets can be switched off, and bad addresses are refused', async () => {
   assert.equal((await s.call('PUT', '/api/display/config', { ke: { url: 'javascript:x', user: 'a', room: 1 } }, admin)).json.error, 'invalid_url');
   assert.equal((await s.call('PUT', '/api/display/config', { photobooth: { feed: 'ftp://x' } }, admin)).json.error, 'invalid_url');
 });
+
+test('display profiles: a screen with its own widgets, opened with &p=', async () => {
+  const bad = await s.call('PUT', '/api/display/config', { profiles: [{ name: '' }] }, admin);
+  assert.equal(bad.json.error, 'invalid_name');
+  const r = await s.call('PUT', '/api/display/config', { profiles: [{ name: 'Indgang', widgets: { top: false, music: false, karaoke: false, photos: false, ready: false } }] }, admin);
+  assert.equal(r.status, 200);
+  const p = r.json.profiles[0];
+  assert.equal(p.id, 'indgang');
+  assert.match(p.path, /&p=indgang$/);
+  const own = (await s.call('GET', `/api/display?k=${k()}&p=indgang`)).json;
+  assert.equal(own.widgets.top, false);
+  assert.equal(own.widgets.qr, true);
+  assert.equal(own.top, null);
+  const main = (await s.call('GET', `/api/display?k=${k()}`)).json;
+  assert.equal(main.widgets.top, true, 'the main screen is unchanged');
+  const unknown = (await s.call('GET', `/api/display?k=${k()}&p=nope`)).json;
+  assert.equal(unknown.widgets.top, true, 'an unknown profile falls back to the main screen');
+  assert.equal((await s.call('PUT', '/api/display/config', { profiles: Array.from({ length: 7 }, (_, i) => ({ name: `S${i}` })) }, admin)).json.error, 'too_many');
+});

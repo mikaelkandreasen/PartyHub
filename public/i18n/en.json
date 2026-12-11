@@ -651,5 +651,12 @@
   "auto.ev_info_end": "Announcement ends",
   "auto.ev_order_new": "New order",
   "auto.ev_order_ready": "Order ready",
-  "auto.ev_started": "PartyHub starts"
+  "auto.ev_started": "PartyHub starts",
+  "display.profiles": "More screens",
+  "display.profiles_hint": "Give each screen its own selection, e.g. one at the entrance with only the QR code and song requests and one at the bar with the top 10 and waiting drinks. Each screen gets its own link.",
+  "display.prof_name": "Name of the screen",
+  "display.prof_new": "New screen",
+  "display.prof_add": "Add screen",
+  "display.prof_save_first": "Save to get the link.",
+  "stock.kegs_left": "{n} glasses left"
 }

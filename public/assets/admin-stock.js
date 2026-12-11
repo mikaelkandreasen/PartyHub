@@ -30,9 +30,10 @@ ADMIN.register('stock', 'tab.stock', async (box) => {
   const fmt = (ml) => `${Math.round(ml / 10 * 10) / 10} cl`;
   async function loadShop() {
     const d = await api(`/api/shopping?event=${encodeURIComponent(evSel.value)}`);
-    const text = d.low.map((l) => `${l.key}: ${l.ml <= 0 ? t('stock.out') : fmt(l.ml)}${l.usedMl ? ` (${t('stock.used')} ${fmt(l.usedMl)})` : ''}`).join('\n');
+    const kegText = d.kegs.map((k) => `${k.name}: ${k.glassesLeft ? t('stock.kegs_left', { n: k.glassesLeft }) : t('stock.out')}`);
+    const text = [...kegText, ...d.low.map((l) => `${l.key}: ${l.ml <= 0 ? t('stock.out') : fmt(l.ml)}${l.usedMl ? ` (${t('stock.used')} ${fmt(l.usedMl)})` : ''}`)].join('\n');
     shop.replaceChildren(
-      d.low.length ? [h('ul', {}, d.low.map((l) => h('li', {}, h('strong', {}, l.key), ` – ${l.ml <= 0 ? t('stock.out') : t('stock.left_cl', { cl: fmt(l.ml) })}`, l.usedMl ? ` · ${t('stock.used')} ${fmt(l.usedMl)}` : ''))),
+      d.low.length || d.kegs.length ? [h('ul', {}, d.kegs.map((k) => h('li', {}, `🍺 `, h('strong', {}, k.name), ` – ${k.glassesLeft ? t('stock.kegs_left', { n: k.glassesLeft }) : t('stock.out')}`)), d.low.map((l) => h('li', {}, h('strong', {}, l.key), ` – ${l.ml <= 0 ? t('stock.out') : t('stock.left_cl', { cl: fmt(l.ml) })}`, l.usedMl ? ` · ${t('stock.used')} ${fmt(l.usedMl)}` : ''))),
         h('button', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); msg.className = 'msg ok'; msg.textContent = t('stock.copied'); } catch { msg.className = 'msg error'; msg.textContent = text; } } }, t('stock.copy'))] : h('p', { class: 'muted' }, t('stock.shop_none')),
       d.usage.length ? [h('h4', {}, t('stock.usage')), h('table', {}, h('tbody', {}, d.usage.map((u) => h('tr', {}, h('td', {}, u.key), h('td', {}, fmt(u.usedMl)), h('td', { class: 'muted' }, u.leftMl === null ? '' : t('stock.left_cl', { cl: fmt(u.leftMl) }))))))] : '');
   }
