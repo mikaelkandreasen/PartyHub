@@ -186,16 +186,27 @@ fallback if music is critical.
 - Optional second lock with **Cloudflare Access** (see below).
 - Lost phone and recovery codes: set `RESET_2FA=1`, restart, sign in, turn two-factor on again, remove the variable.
 
-## Deploy (Dockhand, from Git)
+## Deploy (Dockhand) and updating
 
-1. In Dockhand add the Git repository `https://github.com/mikaelkandreasen/PartyHub.git` (branch `main`).
-2. Create a stack from it with the default compose file `compose.yaml`; the image is built from the repository.
-3. Environment variables (see `.env.example`): required `ADMIN_PASSWORD`; recommended `SESSION_SECRET`
-   (`openssl rand -hex 32`); `HOST_PORT` (default **8090**, because Karaoke Eternal normally uses 8085),
-   `KARAOKE_URL` and `PHOTOBOOTH_URL` for the first-start links.
-4. Deploy and check `http://<host>:<HOST_PORT>/healthz`. Data lives in the `partyhub-data` volume
+GitHub builds the image for you: every push to `main` runs the tests and then publishes
+`ghcr.io/mikaelkandreasen/partyhub` (tags `latest`, the version, and the commit). Dockhand pulls that image, so its
+**update check and Update button work** like for your other containers.
+
+**One-time set-up**
+1. Push this version to GitHub and wait for the green *CI* run (Actions tab). The `publish` job creates the package.
+2. GitHub > your profile > **Packages** > `partyhub` > *Package settings* > **Change visibility > Public**
+   (otherwise Dockhand needs a registry login with a token that has `read:packages`).
+3. In Dockhand, add the Git repository `https://github.com/mikaelkandreasen/PartyHub.git` (branch `main`) and create or
+   **redeploy** the stack from `compose.yaml` (the existing `partyhub` stack: choose *Pull from Git* and redeploy once).
+4. Environment variables (see `.env.example`): required `ADMIN_PASSWORD` and `SESSION_SECRET` (`openssl rand -hex 32`);
+   `HOST_PORT` (default **8090**), `KARAOKE_URL`, `PHOTOBOOTH_URL`. Data lives in the `partyhub-data` volume
    (`/data/partyhub.db`); the database is copied to `partyhub.db.bak-vN` before every migration.
-5. Optional: publish it through the Cloudflare tunnel like the other SAEM apps, and set `PUBLIC_URL`.
+
+**Every later update:** push to GitHub, wait for the green CI run, then press **Update** on the container in Dockhand.
+To pin a version instead of `latest`, set `PARTYHUB_VERSION=0.12.1` in the stack's environment.
+To build from the checkout instead of pulling: `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
+
+Optional: publish it through the Cloudflare tunnel like the other SAEM apps, and set `PUBLIC_URL`.
    Set up Cloudflare Access too (next section), because the admin pages are then reachable from the internet.
 
 ### Publishing through Cloudflare with Access in front

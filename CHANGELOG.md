@@ -4,6 +4,10 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.12.1
+
+- **Updates through Dockhand's update tool:** GitHub Actions now builds and publishes the image to `ghcr.io/mikaelkandreasen/partyhub` after the tests pass on `main`; `compose.yaml` pulls that image (`pull_policy: always`) instead of building on the NUC, so the "Update check failed (401)" warning goes away once the package is public. `compose.build.yaml` is the optional local-build override. No change to the app itself.
+
 ## 0.12.0
 
 - **Live updates:** the bar page and the display now get a push (server-sent events) when an order is placed, changed or claimed, or a song is requested, so new orders show within a fraction of a second instead of after up to 8 seconds. Polling stays as a slower fallback, so nothing breaks if the stream is cut (Cloudflare Tunnel supports it).

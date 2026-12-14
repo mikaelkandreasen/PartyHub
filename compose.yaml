@@ -1,13 +1,11 @@
-# Deploy with Dockhand as a Git stack (the image is built from this repository), or `docker compose up -d`.
+# Deploy with Dockhand as a Git stack, or `docker compose up -d`. The image is built and published by GitHub Actions
+# (see .github/workflows/ci.yml) to ghcr.io, so Dockhand's update check and "Update" button work. To build locally instead:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 # Set the variables below in the stack's environment (Dockhand) or in a .env file next to this file.
 services:
   partyhub:
     image: ghcr.io/mikaelkandreasen/partyhub:${PARTYHUB_VERSION:-latest}
-    build:
-      context: .
-      args:
-        GIT_SHA: ${GIT_SHA:-dev}
-    pull_policy: build   # always build from the repository; no registry login needed
+    pull_policy: always
     container_name: partyhub
     restart: unless-stopped
     ports:
