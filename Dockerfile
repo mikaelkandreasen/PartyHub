@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:24-alpine
 
 # Links the published image to the repository (and shows the right description on GitHub)
 LABEL org.opencontainers.image.source="https://github.com/mikaelkandreasen/PartyHub" \

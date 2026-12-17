@@ -13,7 +13,7 @@ photobooth). It runs in a browser on a PC (touch screen friendly) and has:
 
 It is not a point-of-sale system: there are no orders, prices or payments.
 
-No npm dependencies: the app uses only Node 22 built-ins (`node:http`, `node:sqlite`).
+No npm dependencies: the app uses only Node 24 built-ins (`node:http`, `node:sqlite`).
 
 ## Design
 

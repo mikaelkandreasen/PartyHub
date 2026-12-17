@@ -4,6 +4,10 @@ All notable changes to PartyHub are listed here. The project follows
 [Semantic Versioning](https://semver.org/). The current version is shown on the About page in the app
 and in `package.json`.
 
+## 0.12.2
+
+- **Security:** the Docker image now uses `node:24-alpine` instead of `node:22-alpine` (Node 22 reaches end of life on 30 April 2027). The tests pass on Node 24. The image is also rebuilt and published every Monday, so it picks up new Node and Alpine security fixes. No change to the app itself.
+
 ## 0.12.1
 
 - **Updates through Dockhand's update tool:** GitHub Actions now builds and publishes the image to `ghcr.io/mikaelkandreasen/partyhub` after the tests pass on `main`; `compose.yaml` pulls that image (`pull_policy: always`) instead of building on the NUC, so the "Update check failed (401)" warning goes away once the package is public. `compose.build.yaml` is the optional local-build override. No change to the app itself.
